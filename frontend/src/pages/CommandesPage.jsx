@@ -584,12 +584,12 @@ export default function CommandesPage() {
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label>Prénom *</Label>
-                  <input className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm" value={clientFormData.prenom} onChange={(e) => setClientFormData({...clientFormData, prenom: e.target.value})} required />
-                </div>
-                <div>
                   <Label>Nom *</Label>
                   <input className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm" value={clientFormData.nom} onChange={(e) => setClientFormData({...clientFormData, nom: e.target.value})} required />
+                </div>
+                <div>
+                  <Label>Prénom *</Label>
+                  <input className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm" value={clientFormData.prenom} onChange={(e) => setClientFormData({...clientFormData, prenom: e.target.value})} required />
                 </div>
               </div>
               <div>

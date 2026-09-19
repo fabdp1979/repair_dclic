@@ -43,7 +43,7 @@ export default function SignaturePage() {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAccepted] = useState(true);
   const [hasStrokes, setHasStrokes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showResignConfirm, setShowResignConfirm] = useState(false);
@@ -217,7 +217,7 @@ export default function SignaturePage() {
             <div className="px-8 py-6 space-y-4 text-lg text-slate-800">
               {data.numero_serie && (
                 <div>
-                  <span className="font-bold">N° de série : </span>
+                  <span className="font-bold">Modèle : </span>
                   <span className="font-mono">{data.numero_serie}</span>
                 </div>
               )}
@@ -256,22 +256,6 @@ export default function SignaturePage() {
           </div>
         </section>
 
-        {/* 2. Case à cocher obligatoire */}
-        <section className={`rounded-xl border-4 shadow-md p-6 transition-all ${accepted ? "bg-green-50 border-[#84CC16]" : "bg-orange-50 border-orange-400"}`}>
-          <label className="flex items-start gap-4 cursor-pointer">
-            <Checkbox
-              checked={accepted}
-              onCheckedChange={(v) => setAccepted(!!v)}
-              className="mt-1 w-7 h-7"
-              data-testid="accept-conditions-checkbox"
-            />
-            <span className="text-slate-900 text-xl font-medium select-none leading-snug">
-              Je reconnais avoir pris connaissance des conditions de réparation et je les accepte
-              sans réserve.
-            </span>
-          </label>
-        </section>
-
         {/* 3. Informations en rappel */}
         <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
           <h2 className="text-base font-semibold uppercase tracking-wide text-slate-500 mb-4">
@@ -306,6 +290,25 @@ export default function SignaturePage() {
               </div>
             )}
           </div>
+        </section>
+
+        {/* 3. Case à cocher obligatoire */}
+        <section className={`rounded-xl border-4 shadow-md p-6 transition-all ${accepted ? "bg-green-50 border-[#84CC16]" : "bg-orange-50 border-orange-400 animate-pulse"}`}>
+          {!accepted && (
+            <p className="text-orange-600 font-semibold text-sm mb-3">⚠️ Obligatoire — cochez avant de signer</p>
+          )}
+          <label className="flex items-start gap-4 cursor-pointer">
+            <Checkbox
+              checked={accepted}
+              onCheckedChange={(v) => setAccepted(!!v)}
+              style={{border: "3px solid #dc2626", borderRadius: "4px"}} className="mt-1 w-7 h-7"
+              data-testid="accept-conditions-checkbox"
+            />
+            <span className="text-slate-900 text-xl font-medium select-none leading-snug">
+              Je reconnais avoir pris connaissance des conditions de réparation et je les accepte
+              sans réserve.
+            </span>
+          </label>
         </section>
 
         {/* 4. Signature */}

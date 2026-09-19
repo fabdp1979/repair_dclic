@@ -289,6 +289,7 @@ export default function ReparationsPage() {
     try {
       await sendRepairSms(reparation.id);
       toast.success(`SMS envoyé à ${reparation.client_telephone}`);
+      loadData();
     } catch (e) {
       toast.error(e.response?.data?.detail || "Erreur lors de l'envoi du SMS");
     } finally {
@@ -672,16 +673,32 @@ export default function ReparationsPage() {
                         Email
                       </Button>
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-green-600 border-green-200 hover:bg-green-50"
-                        onClick={() => handleSendSms(reparation)}
-                        disabled={sendingSms === reparation.id || !reparation.client_telephone}
-                      >
-                        <Send className="w-4 h-4 mr-1" />
-                        SMS
-                      </Button>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-green-600 border-green-200 hover:bg-green-50"
+                          onClick={() => handleSendSms(reparation)}
+                          disabled={sendingSms === reparation.id || !reparation.client_telephone}
+                        >
+                          <Send className="w-4 h-4 mr-1" />
+                          SMS
+                          {reparation.sms_log && reparation.sms_log.length > 0 && (
+                            <span className="ml-1 bg-green-600 text-white text-xs rounded-full px-1.5 py-0.5 leading-none">
+                              {reparation.sms_log.length}
+                            </span>
+                          )}
+                        </Button>
+                        {reparation.sms_log && reparation.sms_log.length > 0 && (
+                          <div className="text-xs text-slate-500 pl-1">
+                            {reparation.sms_log.map((s, i) => (
+                              <div key={i} className="whitespace-nowrap">
+                                ✓ {s.label} — {s.date} {s.heure}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       
                       <Button variant="ghost" size="sm" onClick={() => handleOpenDialog(reparation)}>
                         <Edit className="w-4 h-4" />
@@ -886,13 +903,13 @@ export default function ReparationsPage() {
                 </p>
                 <div className="space-y-4">
                   <div>
-                    <Label htmlFor="numero_serie">N° de série / S/N</Label>
+                    <Label htmlFor="numero_serie">Modèle de l'appareil</Label>
                     <Input
                       id="numero_serie"
                       data-testid="repair-numero-serie-input"
                       value={formData.numero_serie}
                       onChange={(e) => setFormData({...formData, numero_serie: e.target.value})}
-                      placeholder="Ex : SN0123ABCD456"
+                      placeholder="Ex : Dell Inspiron 15, iPhone 14, HP LaserJet..."
                     />
                   </div>
                   <div>
@@ -1030,20 +1047,20 @@ export default function ReparationsPage() {
               </div>
             <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="new-prenom">Prénom *</Label>
-                  <Input
-                    id="new-prenom"
-                    value={clientFormData.prenom}
-                    onChange={(e) => setClientFormData({...clientFormData, prenom: e.target.value})}
-                    required
-                  />
-                </div>
-                <div>
                   <Label htmlFor="new-nom">Nom *</Label>
                   <Input
                     id="new-nom"
                     value={clientFormData.nom}
                     onChange={(e) => setClientFormData({...clientFormData, nom: e.target.value})}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="new-prenom">Prénom *</Label>
+                  <Input
+                    id="new-prenom"
+                    value={clientFormData.prenom}
+                    onChange={(e) => setClientFormData({...clientFormData, prenom: e.target.value})}
                     required
                   />
                 </div>

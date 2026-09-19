@@ -327,6 +327,26 @@ class Reparation(BaseModel):
     # Encaissement
     encaissement_id: Optional[str] = None
     date_paiement: Optional[str] = None
+    sms_log: Optional[List[dict]] = None
+
+# Reglement Differe Models
+class ReglementDiffereCreate(BaseModel):
+    date: str
+    client_nom: str
+    numero_facture: str
+    montant: float
+    mode_paiement: str
+    remarque: Optional[str] = None
+
+class ReglementDiffere(BaseModel):
+    id: str
+    date: str
+    client_nom: str
+    numero_facture: str
+    montant: float
+    mode_paiement: str
+    remarque: Optional[str] = None
+    date_creation: str
 
 # Commande Models
 class CommandeBase(BaseModel):
@@ -767,7 +787,7 @@ def generate_client_pdf(reparation: dict, client: dict, tracking_url: str = None
     if numero_serie or etat_depot:
         elements.append(Paragraph("<b>ÉTAT DU MATÉRIEL À LA PRISE EN CHARGE</b>", section_style))
         if numero_serie:
-            elements.append(Paragraph(f"<b>N° de série :</b> {numero_serie}", normal_style))
+            elements.append(Paragraph(f"<b>Modèle :</b> {numero_serie}", normal_style))
         if etat_depot:
             elements.append(Paragraph(f"<b>Observations :</b> {etat_depot}", normal_style))
         elements.append(Spacer(1, 4))
@@ -983,7 +1003,7 @@ def generate_compte_rendu_pdf(reparation: dict, client: dict, ad_banner_bytes: O
         ["Matériel :", ", ".join(materiel_list) if materiel_list else "-"],
     ]
     if reparation.get('numero_serie'):
-        info_data.append(["N° de série :", reparation.get('numero_serie', '-')])
+        info_data.append(["Modèle :", reparation.get('numero_serie', '-')])
     info_table = Table(info_data, colWidths=[3.5 * cm, 14.5 * cm])
     info_table.setStyle(TableStyle([
         ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
@@ -1144,7 +1164,7 @@ def generate_internal_pdf(reparation: dict, client: dict) -> bytes:
     elements.append(Paragraph("<b>INFORMATIONS TECHNIQUES</b>", section_style))
     tech_data = [
         ["Mot de passe:", reparation.get('mot_de_passe', '-') or '-'],
-        ["N° de série:", reparation.get('numero_serie', '-') or '-'],
+        ["Modèle:", reparation.get('numero_serie', '-') or '-'],
     ]
     tech_table = Table(tech_data, colWidths=[3*cm, 13*cm])
     tech_table.setStyle(TableStyle([
@@ -1260,6 +1280,7 @@ async def create_client(client: ClientCreate):
         "id": str(uuid.uuid4()),
         "nom": client.nom,
         "prenom": client.prenom,
+        "societe": client.societe,
         "telephone": client.telephone,
         "telephone2": client.telephone2,
         "email": client.email,
@@ -1286,6 +1307,7 @@ async def get_clients(
         for c in all_clients:
             nom_normalized = unidecode(c.get("nom", "").lower())
             prenom_normalized = unidecode(c.get("prenom", "").lower())
+            societe_normalized = unidecode((c.get("societe") or "").lower())
             full_name = f"{prenom_normalized} {nom_normalized}"
             telephone = c.get("telephone", "")
             
@@ -1297,7 +1319,8 @@ async def get_clients(
                 levenshtein_ratio(search_normalized, prenom_normalized) > 0.7 or
                 levenshtein_ratio(search_normalized, full_name) > 0.6 or
                 search_normalized in nom_normalized or
-                search_normalized in prenom_normalized):
+                search_normalized in prenom_normalized or
+                (societe_normalized and search_normalized in societe_normalized)):
                 matched_clients.append(c)
         
         return matched_clients[:limit]
@@ -1431,6 +1454,9 @@ async def create_reparation(reparation: ReparationCreate):
             sms_msg = f"Bonjour {client.get('prenom','')}, votre reparation n°{rep_doc['numero']} est enregistree chez D-Clic Informatique. Suivi : {tracking_url}"
             await asyncio.to_thread(_send_sms_sweego, client["telephone"], sms_msg)
             logger.info(f"SMS creation envoye a {client['telephone']}")
+            from datetime import datetime as _dt
+            _now = _dt.now()
+            await db.reparations.update_one({"id": rep_doc["id"]}, {"$push": {"sms_log": {"type": "depot", "label": "Dépôt", "date": _now.strftime("%d/%m/%Y"), "heure": _now.strftime("%H:%M"), "telephone": client["telephone"]}}})
         except Exception as e:
             logger.error(f"Echec SMS creation: {e}")
     return rep_doc
@@ -1564,13 +1590,16 @@ async def update_reparation(reparation_id: str, update: ReparationUpdate):
         except Exception as e:
             logger.error(f"Echec mail statut: {e}")
     nouveau_statut = update_data.get("statut","")
-    if nouveau_statut == "Appareil prêt" and client and client.get("telephone") and SWEEGO_API_KEY:
+    if statut_changed and nouveau_statut == "Appareil prêt" and client and client.get("telephone") and SWEEGO_API_KEY:
         try:
             frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
             tracking_url = f"{frontend_url}/suivi/{updated.get('tracking_id', '')}"
             sms_msg = f"Bonjour {client.get('prenom','')}, votre appareil (reparation n°{updated['numero']}) est pret a etre recupere chez D-Clic Informatique. Suivi : {tracking_url}"
             await asyncio.to_thread(_send_sms_sweego, client["telephone"], sms_msg)
             logger.info(f"SMS pret envoye a {client['telephone']}")
+            from datetime import datetime as _dt2
+            _now2 = _dt2.now()
+            await db.reparations.update_one({"id": updated["id"]}, {"$push": {"sms_log": {"type": "pret", "label": "Appareil prêt", "date": _now2.strftime("%d/%m/%Y"), "heure": _now2.strftime("%H:%M"), "telephone": client["telephone"]}}})
         except Exception as e:
             logger.error(f"Echec SMS statut: {e}")
     return updated
@@ -2257,6 +2286,47 @@ async def get_etiquette_pdf(reparation_id: str, count: int = Query(1, ge=1, le=1
         headers={"Content-Disposition": f'inline; filename="{filename}"'}
     )
 
+# ==================== REGLEMENTS DIFFERES ====================
+
+@api_router.get("/reglements-differes")
+async def get_reglements_differes(
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+):
+    query = {}
+    if date_from or date_to:
+        d = {}
+        if date_from: d["$gte"] = date_from
+        if date_to: d["$lte"] = date_to
+        query["date"] = d
+    items = await db.reglements_differes.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    return items
+
+@api_router.post("/reglements-differes")
+async def create_reglement_differe(data: ReglementDiffereCreate):
+    from datetime import datetime as _dt
+    now = _dt.now()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "date": data.date,
+        "client_nom": data.client_nom,
+        "numero_facture": data.numero_facture,
+        "montant": data.montant,
+        "mode_paiement": data.mode_paiement,
+        "remarque": data.remarque or "",
+        "date_creation": now.isoformat(),
+    }
+    await db.reglements_differes.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+@api_router.delete("/reglements-differes/{reglement_id}")
+async def delete_reglement_differe(reglement_id: str):
+    result = await db.reglements_differes.delete_one({"id": reglement_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Règlement non trouvé")
+    return {"status": "deleted"}
+
 # ===================== EMAIL =====================
 
 @api_router.post("/reparations/{reparation_id}/send-sms")
@@ -2278,13 +2348,15 @@ async def send_repair_sms(reparation_id: str):
     )
     try:
         await asyncio.to_thread(_send_sms_sweego, client["telephone"], sms_msg)
+        from datetime import datetime as _dt3
+        _now3 = _dt3.now()
+        await db.reparations.update_one({"id": reparation_id}, {"$push": {"sms_log": {"type": "manuel", "label": "Manuel", "date": _now3.strftime("%d/%m/%Y"), "heure": _now3.strftime("%H:%M"), "telephone": client["telephone"]}}})
         return {"status": "success", "message": f"SMS envoyé à {client['telephone']}"}
     except Exception as e:
         logger.error(f"Echec SMS manuel: {e}")
         raise HTTPException(status_code=500, detail=f"Erreur SMS: {str(e)}")
 
 
-@api_router.post("/reparations/{reparation_id}/send-email")
 def _send_email_smtp(to, subject, html_body, pdf_bytes=None, pdf_filename=None):
     msg = MIMEMultipart("mixed")
     msg["From"] = SENDER_EMAIL
@@ -2346,16 +2418,19 @@ def _build_email_html(client, rep, tracking_url):
     """
 
 
+@api_router.post("/reparations/{reparation_id}/send-email")
 async def send_repair_email(reparation_id: str, force: bool = Query(False, description="Forcer l'envoi sans signature")):
     """Send repair email to client with PDF attachment. Blocks if no signature unless force=true."""
     # First, check reparation and signature status BEFORE checking Resend config
     rep = await db.reparations.find_one({"id": reparation_id}, {"_id": 0})
     if not rep:
         raise HTTPException(status_code=404, detail="Réparation non trouvée")
+    rep.pop("_id", None)
 
     client = await db.clients.find_one({"id": rep["client_id"]}, {"_id": 0})
     if not client:
         raise HTTPException(status_code=404, detail="Client non trouvé")
+    client.pop("_id", None)
 
     if not client.get("email"):
         raise HTTPException(status_code=400, detail="Le client n'a pas d'adresse email")
@@ -2377,6 +2452,8 @@ async def send_repair_email(reparation_id: str, force: bool = Query(False, descr
         rep["envoye_sans_signature"] = True
 
     # Now check Resend configuration
+    rep.pop("_id", None)
+    client.pop("_id", None)
     frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
     tracking_url = f"{frontend_url}/suivi/{rep.get('tracking_id', '')}"
     pdf_content = generate_client_pdf(rep, client, tracking_url)
@@ -2865,6 +2942,7 @@ async def export_caisse_excel(
 
     caisse_entries = await db.caisse.find(query, {"_id": 0}).sort("date", 1).to_list(10000)
     encaissement_entries = await db.encaissements.find(query, {"_id": 0}).sort("date", 1).to_list(10000)
+    reglements_entries = await db.reglements_differes.find(query, {"_id": 0}).sort("date", 1).to_list(10000)
 
     TYPE_LABELS = {
         "forfait_63": "Forfait réparation 63€",
@@ -2951,6 +3029,25 @@ async def export_caisse_excel(
             row["numero"].append(enc["reference"])
         if enc.get("client_prenom") or enc.get("client_nom"):
             row["nom"].append(f"{enc.get('client_prenom','')} {enc.get('client_nom','')}".strip())
+
+    for reg in reglements_entries:
+        date_iso = reg.get("date", "")
+        if not date_iso:
+            continue
+        mk = date_iso[:7]
+        d = date_iso[:10]
+        row = ensure_day(mk, d)
+        montant = float(reg.get("montant") or 0)
+        mode = (reg.get("mode_paiement") or "").lower()
+        if mode == "cheque":
+            row["reglement_cheque"] = row.get("reglement_cheque", 0.0) + montant
+        elif mode == "cb":
+            row["reglement_cb"] = row.get("reglement_cb", 0.0) + montant
+        # Colonne N : "Client NOM - Facture N°XXX"
+        client_nom = reg.get("client_nom", "")
+        num_facture = reg.get("numero_facture", "")
+        row["reglement_remarques"] = row.get("reglement_remarques", [])
+        row["reglement_remarques"].append(f"{client_nom} - Facture {num_facture}")
 
     # ---------- 3. Si include_empty_months : créer une clé vide pour chaque mois entre min et max ----------
     if months_data and include_empty_months:
@@ -3111,6 +3208,15 @@ async def export_caisse_excel(
                 ws.cell(row=r, column=8, value=round(day["depenses"], 2))
             # I: SOLDE CAISSE = I_prev + B + G - H
             ws.cell(row=r, column=9, value=f"=I{r-1}+B{r}+G{r}-H{r}")
+            # J: REGLEMENT CHEQUE différé
+            if day.get("reglement_cheque"):
+                ws.cell(row=r, column=10, value=round(day["reglement_cheque"], 2))
+            # K: REGLEMENT CB différé
+            if day.get("reglement_cb"):
+                ws.cell(row=r, column=11, value=round(day["reglement_cb"], 2))
+            # N: REMARQUES règlements différés
+            if day.get("reglement_remarques"):
+                ws.cell(row=r, column=14, value=" | ".join(day["reglement_remarques"]))
             # L: REM CHQ = C + J  ; M: REM CB = D + K
             ws.cell(row=r, column=12, value=f"=C{r}+J{r}")
             ws.cell(row=r, column=13, value=f"=D{r}+K{r}")

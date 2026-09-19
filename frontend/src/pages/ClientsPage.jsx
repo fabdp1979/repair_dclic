@@ -336,18 +336,7 @@ export default function ClientsPage() {
                 />
               </div>
               <div>
-                <Label htmlFor="prenom">Prénom *</Label>
-                  <Input
-                    id="prenom"
-                    value={formData.prenom}
-                    onChange={(e) => setFormData({...formData, prenom: e.target.value})}
-                    placeholder="Prénom"
-                    required
-                    data-testid="client-prenom-input"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="nom">Nom *</Label>
+                <Label htmlFor="nom">Nom *</Label>
                   <Input
                     id="nom"
                     value={formData.nom}
@@ -355,6 +344,17 @@ export default function ClientsPage() {
                     placeholder="Nom"
                     required
                     data-testid="client-nom-input"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="prenom">Prénom *</Label>
+                  <Input
+                    id="prenom"
+                    value={formData.prenom}
+                    onChange={(e) => setFormData({...formData, prenom: e.target.value})}
+                    placeholder="Prénom"
+                    required
+                    data-testid="client-prenom-input"
                   />
                 </div>
               </div>

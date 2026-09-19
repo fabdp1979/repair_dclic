@@ -24,6 +24,7 @@ import CommandesPage from "./pages/CommandesPage";
 import EncaissementPage from "./pages/EncaissementPage";
 import CaissePage from "./pages/CaissePage";
 import ParametresPage from "./pages/ParametresPage";
+import ReglementsPage from "./pages/ReglementsPage";
 
 // Pages iPad / publiques (no auth)
 import SuiviPage from "./pages/SuiviPage";
@@ -62,6 +63,7 @@ function App() {
             <Route path="/encaissement" element={<ProtectedRoute><EncaissementPage /></ProtectedRoute>} />
             <Route path="/caisse" element={<ProtectedRoute><CaissePage /></ProtectedRoute>} />
             <Route path="/parametres" element={<ProtectedRoute><ParametresPage /></ProtectedRoute>} />
+            <Route path="/reglements" element={<ProtectedRoute><ReglementsPage /></ProtectedRoute>} />
 
             {/* iPad / public */}
             <Route path="/suivi/:trackingId" element={<SuiviPage />} />
