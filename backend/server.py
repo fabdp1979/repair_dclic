@@ -223,7 +223,7 @@ class ClientBase(BaseModel):
     adresse: Optional[str] = None
 
 class ClientCreate(ClientBase):
-    pass
+    email: EmailStr  # obligatoire à la création (surcharge du champ optionnel de ClientBase)
 
 class ClientUpdate(BaseModel):
     nom: Optional[str] = None
@@ -328,6 +328,7 @@ class Reparation(BaseModel):
     encaissement_id: Optional[str] = None
     date_paiement: Optional[str] = None
     sms_log: Optional[List[dict]] = None
+    email_log: Optional[List[dict]] = None
 
 # Reglement Differe Models
 class ReglementDiffereCreate(BaseModel):
@@ -348,6 +349,16 @@ class ReglementDiffere(BaseModel):
     remarque: Optional[str] = None
     date_creation: str
 
+# Notes Models
+class NoteCreate(BaseModel):
+    texte: str
+    a_cocher: bool = False
+
+class NoteUpdate(BaseModel):
+    texte: Optional[str] = None
+    a_cocher: Optional[bool] = None
+    fait: Optional[bool] = None
+
 # Commande Models
 class CommandeBase(BaseModel):
     client_id: str
@@ -359,6 +370,8 @@ class CommandeBase(BaseModel):
     prix_vente: Optional[float] = None
     statut: str = "En attente de commande"
     remarques: Optional[str] = None
+    encaissement_id: Optional[str] = None
+    date_paiement: Optional[str] = None
 
 class CommandeCreate(CommandeBase):
     pass
@@ -382,6 +395,7 @@ class Commande(CommandeBase):
     montant_total: Optional[float] = None
     client_nom: Optional[str] = None
     client_prenom: Optional[str] = None
+    client_societe: Optional[str] = None
     client_telephone: Optional[str] = None
 
 # Cash Register Models (Caisse)
@@ -392,6 +406,7 @@ class CaisseEntryBase(BaseModel):
     mode_paiement: Optional[str] = None
     reparation_id: Optional[str] = None
     client_id: Optional[str] = None
+    reference: Optional[str] = None
 
 class CaisseEntryCreate(CaisseEntryBase):
     pass
@@ -462,9 +477,10 @@ class EncaissementBase(BaseModel):
     reference: Optional[str] = None
     remarque: Optional[str] = None
     reparation_id: Optional[str] = None  # si créé depuis une fiche réparation
+    commande_id: Optional[str] = None  # si créé depuis une commande
 
 class EncaissementCreate(EncaissementBase):
-    pass
+    date: Optional[str] = None  # facultatif : vide = maintenant
 
 class Encaissement(EncaissementBase):
     id: str
@@ -699,6 +715,17 @@ def get_materiel_fourni_list(materiel: Dict[str, bool], autre: str = None) -> Li
         result.append(f"Autre: {autre}")
     return result
 
+def _heure_locale(iso_value, fallback=""):
+    """Heure HH:MM (fuseau du serveur = Paris) calculée depuis une date ISO avec fuseau."""
+    try:
+        dt = datetime.fromisoformat(str(iso_value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return fallback
+        return dt.astimezone().strftime("%H:%M")
+    except Exception:
+        return fallback
+
+
 def _fr_date(iso_str: Optional[str]) -> str:
     """Convertit une date ISO (YYYY-MM-DD[T...]) en jj/mm/aaaa."""
     if not iso_str:
@@ -742,7 +769,7 @@ def generate_client_pdf(reparation: dict, client: dict, tracking_url: str = None
     
     # Title with number and date
     elements.append(Paragraph(f"<b>FICHE DE RÉPARATION N° {reparation['numero']}</b>", section_style))
-    elements.append(Paragraph(f"Date: {_fr_date(reparation.get('date_creation'))} - Heure: {reparation.get('heure_creation', '')}", normal_style))
+    elements.append(Paragraph(f"Date: {_fr_date(reparation.get('date_creation'))} - Heure: {_heure_locale(reparation.get('date_creation'), reparation.get('heure_creation', ''))}", normal_style))
     if reparation.get('urgence'):
         elements.append(Paragraph("<font color='red'><b>⚠ RÉPARATION URGENTE (+25€)</b></font>", normal_style))
     elements.append(Spacer(1, 10))
@@ -1017,15 +1044,15 @@ def generate_compte_rendu_pdf(reparation: dict, client: dict, ad_banner_bytes: O
 
     # Ce qui a été fait
     elements.append(Paragraph("<b>PROBLÈME SIGNALÉ</b>", section_style))
-    elements.append(Paragraph(reparation.get('description_panne') or '-', normal_style))
+    elements.append(Paragraph((reparation.get('description_panne') or '-').replace('\n', '<br/>'), normal_style))
 
     if reparation.get('diagnostic'):
         elements.append(Paragraph("<b>DIAGNOSTIC</b>", section_style))
-        elements.append(Paragraph(reparation['diagnostic'], normal_style))
+        elements.append(Paragraph(reparation['diagnostic'].replace('\n', '<br/>'), normal_style))
 
     if reparation.get('action_realisee'):
         elements.append(Paragraph("<b>INTERVENTION RÉALISÉE</b>", section_style))
-        elements.append(Paragraph(reparation['action_realisee'], normal_style))
+        elements.append(Paragraph(reparation['action_realisee'].replace('\n', '<br/>'), normal_style))
 
     # Prix
     prix = reparation.get('prix')
@@ -1120,7 +1147,7 @@ def generate_internal_pdf(reparation: dict, client: dict) -> bytes:
     
     # Header
     elements.append(Paragraph(f"FICHE INTERNE N° {reparation['numero']}", title_style))
-    elements.append(Paragraph(f"Date: {_fr_date(reparation.get('date_creation'))} - Heure: {reparation.get('heure_creation', '')}", normal_style))
+    elements.append(Paragraph(f"Date: {_fr_date(reparation.get('date_creation'))} - Heure: {_heure_locale(reparation.get('date_creation'), reparation.get('heure_creation', ''))}", normal_style))
     if reparation.get('urgence'):
         elements.append(Paragraph("<font color='red'><b>⚠ RÉPARATION URGENTE</b></font>", normal_style))
     elements.append(Spacer(1, 10))
@@ -1194,8 +1221,8 @@ def generate_internal_pdf(reparation: dict, client: dict) -> bytes:
     
     # Diagnostic et action
     elements.append(Paragraph("<b>DIAGNOSTIC ET INTERVENTION</b>", section_style))
-    elements.append(Paragraph(f"<b>Diagnostic:</b> {reparation.get('diagnostic', '-') or '-'}", normal_style))
-    elements.append(Paragraph(f"<b>Action réalisée:</b> {reparation.get('action_realisee', '-') or '-'}", normal_style))
+    elements.append(Paragraph(f"<b>Diagnostic:</b> {(reparation.get('diagnostic', '-') or '-').replace(chr(10), '<br/>')}", normal_style))
+    elements.append(Paragraph(f"<b>Action réalisée:</b> {(reparation.get('action_realisee', '-') or '-').replace(chr(10), '<br/>')}", normal_style))
     elements.append(Spacer(1, 10))
     
     # Status
@@ -1424,7 +1451,7 @@ async def create_reparation(reparation: ReparationCreate):
         "statut": reparation.statut,
         "statut_interne": reparation.statut_interne,
         "date_creation": now.isoformat(),
-        "heure_creation": now.strftime("%H:%M"),
+        "heure_creation": now.astimezone().strftime("%H:%M"),
         "date_modification": now.isoformat()
     }
     
@@ -1443,7 +1470,7 @@ async def create_reparation(reparation: ReparationCreate):
             html_content = _build_email_html(client, rep_doc, tracking_url)
             subject = f"Réparation enregistrée n°{rep_doc['numero']} - {COMPANY_INFO['name']}"
             await asyncio.to_thread(_send_email_smtp, client["email"], subject, html_content, pdf_content, filename)
-            await db.reparations.update_one({"id": rep_doc["id"]}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}})
+            await db.reparations.update_one({"id": rep_doc["id"]}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}, "$push": {"email_log": {"type": "creation", "label": "Création", "date": datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y"), "heure": datetime.now(timezone.utc).astimezone().strftime("%H:%M"), "email": client["email"]}}})
             logger.info(f"Mail création envoyé à {client['email']}")
         except Exception as e:
             logger.error(f"Echec mail création: {e}")
@@ -1585,7 +1612,7 @@ async def update_reparation(reparation_id: str, update: ReparationUpdate):
             html_content = _build_email_html(client, updated, tracking_url)
             subject = f"Mise à jour réparation n°{updated['numero']} - {COMPANY_INFO['name']}"
             await asyncio.to_thread(_send_email_smtp, client["email"], subject, html_content, pdf_content, filename)
-            await db.reparations.update_one({"id": reparation_id}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}})
+            await db.reparations.update_one({"id": reparation_id}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}, "$push": {"email_log": {"type": "statut", "label": update_data.get("statut") or "Statut", "date": datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y"), "heure": datetime.now(timezone.utc).astimezone().strftime("%H:%M"), "email": client["email"]}}})
             logger.info(f"Mail statut envoyé à {client['email']}")
         except Exception as e:
             logger.error(f"Echec mail statut: {e}")
@@ -2286,6 +2313,56 @@ async def get_etiquette_pdf(reparation_id: str, count: int = Query(1, ge=1, le=1
         headers={"Content-Disposition": f'inline; filename="{filename}"'}
     )
 
+# ==================== NOTES ====================
+
+@api_router.get("/notes")
+async def get_notes():
+    """Toutes les notes, les plus récentes en premier"""
+    return await db.notes.find({}, {"_id": 0}).sort("date_creation", -1).to_list(2000)
+
+@api_router.post("/notes")
+async def create_note(data: NoteCreate):
+    texte = (data.texte or "").strip()
+    if not texte:
+        raise HTTPException(status_code=400, detail="La note est vide")
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "texte": texte,
+        "a_cocher": bool(data.a_cocher),
+        "fait": False,
+        "date_creation": now,
+        "date_modification": now,
+    }
+    await db.notes.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+@api_router.put("/notes/{note_id}")
+async def update_note(note_id: str, data: NoteUpdate):
+    existing = await db.notes.find_one({"id": note_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Note non trouvée")
+    changes = data.model_dump(exclude_unset=True)
+    if "texte" in changes:
+        texte = (changes["texte"] or "").strip()
+        if not texte:
+            raise HTTPException(status_code=400, detail="La note est vide")
+        changes["texte"] = texte
+    if changes.get("a_cocher") is False:
+        changes["fait"] = False
+    if changes:
+        changes["date_modification"] = datetime.now(timezone.utc).isoformat()
+        await db.notes.update_one({"id": note_id}, {"$set": changes})
+    return await db.notes.find_one({"id": note_id}, {"_id": 0})
+
+@api_router.delete("/notes/{note_id}")
+async def delete_note(note_id: str):
+    result = await db.notes.delete_one({"id": note_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Note non trouvée")
+    return {"status": "deleted"}
+
 # ==================== REGLEMENTS DIFFERES ====================
 
 @api_router.get("/reglements-differes")
@@ -2462,7 +2539,7 @@ async def send_repair_email(reparation_id: str, force: bool = Query(False, descr
     subject = f"Fiche de réparation n°{rep['numero']} - {COMPANY_INFO['name']}"
     try:
         await asyncio.to_thread(_send_email_smtp, client["email"], subject, html_content, pdf_content, filename)
-        await db.reparations.update_one({"id": reparation_id}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}})
+        await db.reparations.update_one({"id": reparation_id}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}, "$push": {"email_log": {"type": "manuel", "label": "Manuel", "date": datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y"), "heure": datetime.now(timezone.utc).astimezone().strftime("%H:%M"), "email": client["email"]}}})
         return {"status": "success", "message": f"Email envoyé à {client['email']}"}
     except Exception as e:
         logger.error(f"Failed to send email: {str(e)}")
@@ -2511,6 +2588,7 @@ async def create_commande(commande: CommandeCreate):
     
     cmd_doc["client_nom"] = client.get("nom")
     cmd_doc["client_prenom"] = client.get("prenom")
+    cmd_doc["client_societe"] = client.get("societe")
     cmd_doc["client_telephone"] = client.get("telephone")
     
     return cmd_doc
@@ -2533,6 +2611,7 @@ async def get_commandes(
         if client:
             cmd["client_nom"] = client.get("nom")
             cmd["client_prenom"] = client.get("prenom")
+            cmd["client_societe"] = client.get("societe")
             cmd["client_telephone"] = client.get("telephone")
     
     if search:
@@ -2563,6 +2642,7 @@ async def get_commande(commande_id: str):
     if client:
         cmd["client_nom"] = client.get("nom")
         cmd["client_prenom"] = client.get("prenom")
+        cmd["client_societe"] = client.get("societe")
         cmd["client_telephone"] = client.get("telephone")
     
     return cmd
@@ -2591,6 +2671,7 @@ async def update_commande(commande_id: str, update: CommandeUpdate):
     if client:
         updated["client_nom"] = client.get("nom")
         updated["client_prenom"] = client.get("prenom")
+        updated["client_societe"] = client.get("societe")
         updated["client_telephone"] = client.get("telephone")
     
     return updated
@@ -2603,6 +2684,84 @@ async def delete_commande(commande_id: str):
         raise HTTPException(status_code=404, detail="Commande non trouvée")
     return {"message": "Commande supprimée"}
 
+@api_router.post("/commandes/{commande_id}/encaisser")
+async def encaisser_commande(commande_id: str, payload: EncaisserReparationPayload):
+    """Marque une commande comme encaissée et crée automatiquement l'encaissement correspondant."""
+    cmd = await db.commandes.find_one({"id": commande_id})
+    if not cmd:
+        raise HTTPException(status_code=404, detail="Commande non trouvée")
+    if cmd.get("encaissement_id"):
+        raise HTTPException(status_code=400, detail="Cette commande a déjà été encaissée")
+
+    prix = float(cmd.get("prix_vente") or 0)
+    if prix <= 0:
+        raise HTTPException(status_code=400, detail="Veuillez saisir un prix de vente avant d'encaisser")
+
+    valid_paiements = [p for p in payload.paiements if p.mode and p.montant and p.montant > 0]
+    if not valid_paiements:
+        raise HTTPException(status_code=400, detail="Au moins un mode de paiement avec montant requis")
+    total_pay = round(sum(p.montant for p in valid_paiements), 2)
+    if abs(total_pay - prix) > 0.01:
+        raise HTTPException(
+            status_code=400,
+            detail=f"La somme des paiements ({total_pay:.2f} €) ne correspond pas au prix ({prix:.2f} €)"
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    enc_id = str(uuid.uuid4())
+    ht = round(prix / 1.2, 2)
+    remarque = (payload.remarque or "").strip() or f"Encaissement commande {cmd.get('numero', '')}"
+
+    enc_doc = {
+        "id": enc_id,
+        "type_recette": payload.type_recette or "commande",
+        "montant_ttc": prix,
+        "montant_ht": ht,
+        "paiements": [p.model_dump() for p in valid_paiements],
+        "lignes": None,
+        "client_id": cmd.get("client_id"),
+        "reparation_id": None,
+        "commande_id": commande_id,
+        "reference": cmd.get("numero"),
+        "remarque": remarque,
+        "date": now,
+    }
+    await db.encaissements.insert_one(enc_doc)
+    enc_doc.pop("_id", None)
+
+    await db.commandes.update_one(
+        {"id": commande_id},
+        {"$set": {
+            "encaissement_id": enc_id,
+            "date_paiement": now,
+            "statut": "Réglé",
+        }}
+    )
+
+    return {"ok": True, "encaissement": enc_doc}
+
+
+@api_router.delete("/commandes/{commande_id}/encaisser")
+async def annuler_encaissement_commande(commande_id: str):
+    """Annule l'encaissement d'une commande (supprime l'encaissement lié)."""
+    cmd = await db.commandes.find_one({"id": commande_id})
+    if not cmd:
+        raise HTTPException(status_code=404, detail="Commande non trouvée")
+    enc_id = cmd.get("encaissement_id")
+    if not enc_id:
+        raise HTTPException(status_code=400, detail="Cette commande n'est pas encaissée")
+    await db.encaissements.delete_one({"id": enc_id})
+    await db.commandes.update_one(
+        {"id": commande_id},
+        {"$set": {
+            "encaissement_id": None,
+            "date_paiement": None,
+            "statut": "Livré/Récupéré",
+        }}
+    )
+    return {"ok": True}
+
+
 @api_router.delete("/commandes/purge/completed")
 async def purge_completed_commandes():
     """Delete all completed orders (Livré/Récupéré, Réglé)"""
@@ -2612,6 +2771,32 @@ async def purge_completed_commandes():
     return {"message": f"{result.deleted_count} commandes supprimées"}
 
 # ===================== ENCAISSEMENT =====================
+
+class EncaissementUpdate(BaseModel):
+    type_recette: Optional[str] = None
+    montant_ttc: Optional[float] = None
+    paiements: Optional[List[PaiementDetail]] = None
+    lignes: Optional[List[LigneRecette]] = None
+    client_id: Optional[str] = None
+    reference: Optional[str] = None
+    remarque: Optional[str] = None
+    date: Optional[str] = None
+
+
+def _normalize_entry_date(value):
+    """Convertit une date ISO saisie en ISO UTC. Retourne None si vide."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Date invalide")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    if dt.timestamp() > datetime.now(timezone.utc).timestamp() + 600:
+        raise HTTPException(status_code=400, detail="La date ne peut pas être dans le futur")
+    return dt.astimezone(timezone.utc).isoformat()
+
 
 @api_router.get("/encaissements/types")
 async def get_types_recette():
@@ -2660,9 +2845,10 @@ async def create_encaissement(encaissement: EncaissementCreate):
         "lignes": lignes_dump,
         "client_id": encaissement.client_id,
         "reparation_id": encaissement.reparation_id,
+        "commande_id": encaissement.commande_id,
         "reference": encaissement.reference,
         "remarque": encaissement.remarque,
-        "date": now
+        "date": _normalize_entry_date(encaissement.date) or now
     }
 
     await db.encaissements.insert_one(entry_doc)
@@ -2710,6 +2896,85 @@ async def get_encaissements(
                 entry["client_prenom"] = client.get("prenom")
     
     return entries
+
+@api_router.put("/encaissements/{entry_id}")
+async def update_encaissement(entry_id: str, update: EncaissementUpdate):
+    """Modifier un encaissement existant sans le supprimer."""
+    existing = await db.encaissements.find_one({"id": entry_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Entrée non trouvée")
+
+    data = update.model_dump(exclude_unset=True)
+    new_doc = {}
+
+    if data.get("date"):
+        new_doc["date"] = _normalize_entry_date(data["date"])
+
+    for field in ("client_id", "reference", "remarque"):
+        if field in data:
+            new_doc[field] = data[field] or None
+
+    old_ttc = float(existing.get("montant_ttc", existing.get("montant", 0)) or 0)
+    ttc = old_ttc
+    if data.get("montant_ttc") is not None:
+        ttc = round(float(data["montant_ttc"]), 2)
+        new_doc["montant_ttc"] = ttc
+        new_doc["montant_ht"] = round(ttc / 1.2, 2)
+
+    if (existing.get("reparation_id") or existing.get("commande_id")) and abs(ttc - old_ttc) > 0.01:
+        raise HTTPException(
+            status_code=400,
+            detail="Encaissement lié à une fiche/commande : le montant ne peut pas être modifié ici (modifiez le prix sur la fiche)"
+        )
+
+    if data.get("type_recette"):
+        new_doc["type_recette"] = data["type_recette"]
+
+    if "lignes" in data:
+        lignes = data["lignes"] or None
+        if lignes:
+            categories = {l["type_recette"] for l in lignes}
+            new_doc["type_recette"] = "mixte" if len(categories) > 1 else lignes[0]["type_recette"]
+        new_doc["lignes"] = lignes
+
+    final_lignes = new_doc["lignes"] if "lignes" in new_doc else existing.get("lignes")
+    if final_lignes:
+        sum_lignes = round(sum(l["montant_ttc"] for l in final_lignes), 2)
+        if abs(sum_lignes - ttc) > 0.01:
+            raise HTTPException(
+                status_code=400,
+                detail=f"La somme des lignes ({sum_lignes:.2f} €) ne correspond pas au total TTC ({ttc:.2f} €)"
+            )
+
+    if data.get("paiements") is not None:
+        paiements = [p for p in data["paiements"] if p.get("mode") and (p.get("montant") or 0) > 0]
+        if not paiements:
+            raise HTTPException(status_code=400, detail="Au moins un mode de paiement avec montant requis")
+        new_doc["paiements"] = paiements
+
+    final_paiements = new_doc.get("paiements") or existing.get("paiements")
+    if final_paiements:
+        total_pay = round(sum(p["montant"] for p in final_paiements), 2)
+        if abs(total_pay - ttc) > 0.01:
+            raise HTTPException(
+                status_code=400,
+                detail=f"La somme des paiements ({total_pay:.2f} €) ne correspond pas au total TTC ({ttc:.2f} €)"
+            )
+
+    if not new_doc:
+        raise HTTPException(status_code=400, detail="Aucune modification fournie")
+
+    await db.encaissements.update_one({"id": entry_id}, {"$set": new_doc})
+
+    # Garder la date de paiement de la fiche/commande liée cohérente
+    if "date" in new_doc:
+        if existing.get("reparation_id"):
+            await db.reparations.update_one({"id": existing["reparation_id"]}, {"$set": {"date_paiement": new_doc["date"]}})
+        if existing.get("commande_id"):
+            await db.commandes.update_one({"id": existing["commande_id"]}, {"$set": {"date_paiement": new_doc["date"]}})
+
+    return await db.encaissements.find_one({"id": entry_id}, {"_id": 0})
+
 
 @api_router.delete("/encaissements/{entry_id}")
 async def delete_encaissement(entry_id: str):
@@ -2790,6 +3055,7 @@ async def get_caisse_entries(
                     "mode_paiement": p.get("mode"),
                     "reparation_id": None,
                     "client_id": enc.get("client_id"),
+                    "reference": enc.get("reference"),
                     "date": enc.get("date"),
                 })
         else:
@@ -2801,6 +3067,7 @@ async def get_caisse_entries(
                 "mode_paiement": None,
                 "reparation_id": None,
                 "client_id": enc.get("client_id"),
+                "reference": enc.get("reference"),
                 "date": enc.get("date"),
             })
 
@@ -2912,6 +3179,36 @@ async def export_reparations_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
+
+def _jours_du_mois_sans_dimanche(month_key, jours_avec_donnees, date_from=None, date_to=None):
+    """Tous les jours du mois sauf dimanche (même sans mouvement), plus les
+    dimanches qui ont des mouvements. Le mois en cours s'arrête à aujourd'hui ;
+    une période demandée (date_from / date_to) est respectée."""
+    from calendar import monthrange
+    y, m = map(int, month_key.split("-"))
+    debut = datetime(y, m, 1).date()
+    fin = datetime(y, m, monthrange(y, m)[1]).date()
+    aujourd_hui = datetime.now().date()
+    if debut <= aujourd_hui <= fin:
+        fin = aujourd_hui
+    if date_from:
+        try:
+            debut = max(debut, datetime.fromisoformat(date_from[:10]).date())
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            fin = min(fin, datetime.fromisoformat(date_to[:10]).date())
+        except ValueError:
+            pass
+    jours = set(jours_avec_donnees)
+    if debut <= fin:
+        for n in range(debut.day, fin.day + 1):
+            d = datetime(y, m, n).date()
+            if d.weekday() != 6:  # 6 = dimanche
+                jours.add(d.isoformat())
+    return sorted(jours)
+
 
 @api_router.get("/export/caisse/excel")
 async def export_caisse_excel(
@@ -3183,11 +3480,15 @@ async def export_caisse_excel(
         i2_cell.font = bold_font
 
         # Rows 3.. : une ligne par jour trié
-        days = sorted(months_data[month_key].keys())
+        days = _jours_du_mois_sans_dimanche(month_key, months_data[month_key].keys(), date_from, date_to)
         last_data_row = 2
         for i, d in enumerate(days):
             r = 3 + i
-            day = months_data[month_key][d]
+            day = months_data[month_key].get(d) or {
+                "especes": 0.0, "cheques": 0.0, "cb": 0.0, "virement": 0.0,
+                "depenses": 0.0, "remarques": [], "reglement": [],
+                "numero": [], "nom": [],
+            }
             # A: DATE au format "jeudi 4 janvier" (locale FR)
             try:
                 cell_a = ws.cell(row=r, column=1, value=datetime.fromisoformat(d))

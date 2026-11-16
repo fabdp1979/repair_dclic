@@ -18,8 +18,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "../components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
+import EncaisserDialog from "../components/EncaisserDialog";
 import { 
-  getCommandes, createCommande, updateCommande, deleteCommande, getClients, purgeCompletedCommandes
+  getCommandes, createCommande, updateCommande, deleteCommande, getClients, purgeCompletedCommandes, createClient
 } from "../lib/api";
 import ClientCombobox from "../components/ClientCombobox";
 import { toast } from "sonner";
@@ -62,6 +63,8 @@ export default function CommandesPage() {
   const [formData, setFormData] = useState(emptyCommande);
   const [saving, setSaving] = useState(false);
   const [purgeDialogOpen, setPurgeDialogOpen] = useState(false);
+  const [encaisserDialogOpen, setEncaisserDialogOpen] = useState(false);
+  const [cmdToEncaisser, setCmdToEncaisser] = useState(null);
 
   useEffect(() => {
     loadData();
@@ -168,7 +171,7 @@ export default function CommandesPage() {
 
   const handleCreateClient = async (e) => {
     e.preventDefault();
-    if (!clientFormData.nom || !clientFormData.prenom || !clientFormData.telephone) {
+    if (!clientFormData.nom || !clientFormData.prenom || !clientFormData.telephone || !clientFormData.email) {
       return;
     }
     try {
@@ -220,17 +223,39 @@ export default function CommandesPage() {
 
   const getStatusBadgeClass = (statut) => {
     switch (statut) {
-      case "Reçu":
-      case "Livré/Récupéré":
-      case "Réglé":
-        return "bg-green-100 text-green-700";
       case "Commandé":
+        return "bg-sky-100 text-sky-700";
       case "En attente réception":
-        return "bg-blue-100 text-blue-700";
+        return "bg-amber-100 text-amber-700";
+      case "Reçu":
+        return "bg-fuchsia-100 text-fuchsia-700";
+      case "Livré/Récupéré":
+        return "bg-green-100 text-green-700";
+      case "Réglé":
+        return "bg-emerald-100 text-emerald-700";
       case "Annulé":
         return "bg-red-100 text-red-700";
       default:
         return "bg-slate-100 text-slate-700";
+    }
+  };
+
+  const getStatusCardClass = (statut) => {
+    switch (statut) {
+      case "Commandé":
+        return "bg-sky-100 border-sky-300";
+      case "En attente réception":
+        return "bg-amber-100 border-amber-300";
+      case "Reçu":
+        return "bg-fuchsia-100 border-fuchsia-300";
+      case "Livré/Récupéré":
+        return "bg-green-100 border-green-300";
+      case "Réglé":
+        return "bg-emerald-100 border-emerald-300";
+      case "Annulé":
+        return "bg-red-100 border-red-300";
+      default:
+        return "bg-white border-slate-200";
     }
   };
 
@@ -313,7 +338,7 @@ export default function CommandesPage() {
               {filteredCommandes.map((cmd) => (
                 <div 
                   key={cmd.id}
-                  className="border border-slate-200 rounded-lg p-4 bg-white hover:shadow-sm transition-shadow"
+                  className={`border rounded-lg p-4 hover:shadow-sm transition-shadow ${getStatusCardClass(cmd.statut)}`}
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                     <div className="flex-1 min-w-0">
@@ -329,7 +354,12 @@ export default function CommandesPage() {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-sm">
                         <div>
                           <p className="text-slate-500 text-xs">Client</p>
-                          <p className="text-slate-700">{cmd.client_prenom} {cmd.client_nom}</p>
+                          <p className="text-slate-700">
+                            {cmd.client_societe && (
+                              <span className="text-[#84CC16] font-medium">{cmd.client_societe} — </span>
+                            )}
+                            {cmd.client_prenom} {cmd.client_nom}
+                          </p>
                         </div>
                         <div>
                           <p className="text-slate-500 text-xs">Fournisseur</p>
@@ -380,15 +410,17 @@ export default function CommandesPage() {
                           Livré
                         </Button>
                       )}
-                      {cmd.statut === "Livré/Récupéré" && (
+                      {cmd.statut === "Livré/Récupéré" && !cmd.encaissement_id && (
                         <Button
                           variant="outline"
                           size="sm"
-                          className="text-green-600"
-                          onClick={() => quickUpdateStatus(cmd, "Réglé")}
+                          className="text-[#65A30D] border-[#84CC16] bg-[#84CC16]/5 hover:bg-[#84CC16]/15"
+                          onClick={() => { setCmdToEncaisser(cmd); setEncaisserDialogOpen(true); }}
+                          disabled={!cmd.prix_vente || cmd.prix_vente <= 0}
+                          title={!cmd.prix_vente ? "Saisir un prix de vente avant d'encaisser" : "Encaisser la commande"}
                         >
                           <Check className="w-4 h-4 mr-1" />
-                          Réglé
+                          Encaisser
                         </Button>
                       )}
                       
@@ -443,23 +475,13 @@ export default function CommandesPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="reference_produit">Référence</Label>
-                  <Input
-                    id="reference_produit"
-                    value={formData.reference_produit}
-                    onChange={(e) => setFormData({...formData, reference_produit: e.target.value})}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="fournisseur">Fournisseur</Label>
-                  <Input
-                    id="fournisseur"
-                    value={formData.fournisseur}
-                    onChange={(e) => setFormData({...formData, fournisseur: e.target.value})}
-                  />
-                </div>
+              <div>
+                <Label htmlFor="fournisseur">Fournisseur</Label>
+                <Input
+                  id="fournisseur"
+                  value={formData.fournisseur}
+                  onChange={(e) => setFormData({...formData, fournisseur: e.target.value})}
+                />
               </div>
 
               <div className="grid grid-cols-3 gap-4">
@@ -608,7 +630,7 @@ export default function CommandesPage() {
               </div>
               <div>
                 <Label>Email</Label>
-                <input type="email" className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm" value={clientFormData.email} onChange={(e) => setClientFormData({...clientFormData, email: e.target.value})} />
+                <input type="email" className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm" value={clientFormData.email} onChange={(e) => setClientFormData({...clientFormData, email: e.target.value})} required />
               </div>
             </div>
             <DialogFooter>
@@ -618,6 +640,13 @@ export default function CommandesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <EncaisserDialog
+        open={encaisserDialogOpen}
+        onOpenChange={setEncaisserDialogOpen}
+        commande={cmdToEncaisser}
+        onSuccess={loadData}
+      />
     </div>
   );
 }

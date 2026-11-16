@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Trash2, CreditCard, Calendar, X } from "lucide-react";
+import { Plus, Trash2, CreditCard, Calendar, X, Edit } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -14,7 +14,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "../components/ui/select";
-import { getEncaissements, createEncaissement, deleteEncaissement, getClients } from "../lib/api";
+import { getEncaissements, createEncaissement, updateEncaissement, deleteEncaissement, getClients } from "../lib/api";
 import ClientCombobox from "../components/ClientCombobox";
 import { toast } from "sonner";
 
@@ -48,11 +48,12 @@ const getTypeLabel = (value) => TYPES_RECETTE.find((t) => t.value === value)?.la
 const getModeLabel = (value) => MODES_PAIEMENT.find((m) => m.value === value)?.label || value;
 
 const emptyEntry = {
-  lignes: [{ type_recette: "standard_63", montant_ttc: "63", description: "" }],
-  paiements: [{ mode: "especes", montant: "" }],
+  lignes: [{ type_recette: "", montant_ttc: "", description: "" }],
+  paiements: [{ mode: "", montant: "" }],
   client_id: "",
   reference: "",
   remarque: "",
+  date: "",
 };
 
 export default function EncaissementPage() {
@@ -62,6 +63,7 @@ export default function EncaissementPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState(null);
+  const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState(emptyEntry);
   const [saving, setSaving] = useState(false);
   const [dateFilter, setDateFilter] = useState(new Date().toISOString().split("T")[0]);
@@ -115,7 +117,7 @@ export default function EncaissementPage() {
   const addLigne = () =>
     setFormData((prev) => ({
       ...prev,
-      lignes: [...prev.lignes, { type_recette: "ventes", montant_ttc: "", description: "" }],
+      lignes: [...prev.lignes, { type_recette: "", montant_ttc: "", description: "" }],
     }));
 
   const removeLigne = (idx) =>
@@ -153,7 +155,7 @@ export default function EncaissementPage() {
   const addPaiement = () => {
     setFormData((prev) => ({
       ...prev,
-      paiements: [...prev.paiements, { mode: "cb", montant: "" }],
+      paiements: [...prev.paiements, { mode: "", montant: "" }],
     }));
   };
 
@@ -192,6 +194,14 @@ export default function EncaissementPage() {
       toast.error("Veuillez saisir au moins une ligne avec un montant");
       return;
     }
+    if (validLignes.some((l) => !l.type_recette)) {
+      toast.error("Veuillez choisir un type de recette pour chaque ligne");
+      return;
+    }
+    if (formData.paiements.some((p) => parseFloat(p.montant) > 0 && !p.mode)) {
+      toast.error("Veuillez choisir un mode de paiement pour chaque montant saisi");
+      return;
+    }
     const ttc = Math.round(validLignes.reduce((s, l) => s + l.montant_ttc, 0) * 100) / 100;
 
     const validPaiements = formData.paiements
@@ -217,7 +227,7 @@ export default function EncaissementPage() {
 
     setSaving(true);
     try {
-      await createEncaissement({
+      const payload = {
         type_recette: globalType,
         montant_ttc: ttc,
         montant_ht: Math.round((ttc / 1.2) * 100) / 100,
@@ -226,8 +236,16 @@ export default function EncaissementPage() {
         client_id: formData.client_id || null,
         reference: formData.reference || null,
         remarque: formData.remarque || null,
-      });
-      toast.success("Encaissement enregistré");
+        date: formData.date ? new Date(formData.date).toISOString() : null,
+      };
+      if (editingId) {
+        await updateEncaissement(editingId, payload);
+        toast.success("Encaissement modifié");
+      } else {
+        await createEncaissement(payload);
+        toast.success("Encaissement enregistré");
+      }
+      setEditingId(null);
       setDialogOpen(false);
       setFormData(emptyEntry);
       loadData();
@@ -251,6 +269,34 @@ export default function EncaissementPage() {
     } catch (error) {
       toast.error("Erreur lors de la suppression");
     }
+  };
+
+  const toLocalInputValue = (isoDate) => {
+    if (!isoDate) return "";
+    const d = new Date(isoDate);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const handleEdit = (entry) => {
+    const lignes = Array.isArray(entry.lignes) && entry.lignes.length > 0
+      ? entry.lignes.map((l) => ({
+          type_recette: l.type_recette,
+          montant_ttc: String(l.montant_ttc ?? ""),
+          description: l.description || "",
+        }))
+      : [{ type_recette: entry.type_recette || "", montant_ttc: String(getEntryTTC(entry)), description: "" }];
+    const paiements = getEntryPaiements(entry).map((p) => ({ mode: p.mode, montant: String(p.montant) }));
+    setFormData({
+      lignes,
+      paiements: paiements.length ? paiements : [{ mode: "", montant: "" }],
+      client_id: entry.client_id || "",
+      reference: entry.reference || "",
+      remarque: entry.remarque || "",
+      date: toLocalInputValue(entry.date),
+    });
+    setEditingId(entry.id);
+    setDialogOpen(true);
   };
 
   const formatTime = (isoDate) => {
@@ -280,6 +326,7 @@ export default function EncaissementPage() {
           className="bg-[#84CC16] hover:bg-[#65A30D] text-white gap-2"
           onClick={() => {
             setFormData(emptyEntry);
+            setEditingId(null);
             setDialogOpen(true);
           }}
           data-testid="add-encaissement-btn"
@@ -364,6 +411,7 @@ export default function EncaissementPage() {
                     <th>Montant HT</th>
                     <th>Paiements</th>
                     <th>Client</th>
+                    <th>Référence</th>
                     <th>Remarque</th>
                     <th></th>
                   </tr>
@@ -412,10 +460,21 @@ export default function EncaissementPage() {
                         <td>
                           {entry.client_nom ? `${entry.client_prenom} ${entry.client_nom}` : "-"}
                         </td>
+                        <td className="text-slate-600 text-sm font-mono">{entry.reference || "-"}</td>
                         <td className="text-slate-500 text-sm truncate max-w-[150px]">
                           {entry.remarque || "-"}
                         </td>
                         <td>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-slate-600 hover:text-slate-900"
+                            onClick={() => handleEdit(entry)}
+                            title="Modifier cet encaissement"
+                            data-testid={`edit-encaissement-${entry.id}`}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -443,10 +502,22 @@ export default function EncaissementPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg bg-white" data-testid="encaissement-dialog">
           <DialogHeader>
-            <DialogTitle className="font-outfit">Nouvel encaissement</DialogTitle>
+            <DialogTitle className="font-outfit">{editingId ? "Modifier l'encaissement" : "Nouvel encaissement"}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit}>
             <div className="grid gap-4 py-4">
+              {/* Date et heure (facultatif : vide = maintenant) */}
+              <div>
+                <Label htmlFor="enc-date">Date et heure (laisser vide = maintenant)</Label>
+                <Input
+                  id="enc-date"
+                  type="datetime-local"
+                  value={formData.date || ""}
+                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  data-testid="encaissement-date-input"
+                />
+              </div>
+
               {/* Lignes — multi-produits */}
               <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
                 <div className="flex items-center justify-between mb-2">
@@ -475,7 +546,7 @@ export default function EncaissementPage() {
                             onValueChange={(v) => handleLigneTypeChange(idx, v)}
                           >
                             <SelectTrigger data-testid={`ligne-type-${idx}`}>
-                              <SelectValue />
+                              <SelectValue placeholder="Choisir un type" />
                             </SelectTrigger>
                             <SelectContent>
                               {TYPES_RECETTE.map((t) => (
@@ -555,7 +626,7 @@ export default function EncaissementPage() {
                           onValueChange={(v) => handlePaiementChange(idx, "mode", v)}
                         >
                           <SelectTrigger data-testid={`paiement-mode-${idx}`}>
-                            <SelectValue />
+                            <SelectValue placeholder="Choisir un mode" />
                           </SelectTrigger>
                           <SelectContent>
                             {MODES_PAIEMENT.map((m) => (

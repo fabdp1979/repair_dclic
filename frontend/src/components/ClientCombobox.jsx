@@ -139,7 +139,8 @@ export default function ClientCombobox({ clients, value, onChange, onCreateNew }
 
       {/* Dropdown */}
       {open && (
-        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-md shadow-lg max-h-72 overflow-y-auto">
+        <div className="absolute z-50 mt-1 w-full bg-white border border-slate-200 rounded-md shadow-lg flex flex-col" style={{ maxHeight: "18rem" }}>
+          <div className="overflow-y-auto flex-1 min-h-0">
           {results.length === 0 ? (
             <div className="p-3 text-sm text-slate-500 text-center">
               Aucun client trouvé
@@ -191,8 +192,9 @@ export default function ClientCombobox({ clients, value, onChange, onCreateNew }
               ))}
             </ul>
           )}
+          </div>
           {onCreateNew && results.length > 0 && (
-            <div className="border-t border-slate-200 p-2">
+            <div className="border-t border-slate-200 p-2 flex-shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => {

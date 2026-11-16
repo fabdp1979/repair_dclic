@@ -89,6 +89,12 @@ export const encaisserReparation = (id, payload) =>
 export const annulerEncaissementReparation = (id) =>
   api.delete(`/reparations/${id}/encaisser`);
 
+// Encaissement d'une commande
+export const encaisserCommande = (id, payload) =>
+  api.post(`/commandes/${id}/encaisser`, payload);
+export const annulerEncaissementCommande = (id) =>
+  api.delete(`/commandes/${id}/encaisser`);
+
 
 // Email
 export const sendRepairEmail = (id, force = false) =>
@@ -154,6 +160,7 @@ export const getEncaissements = (dateFrom = '', dateTo = '', limit = 100) =>
 export const createEncaissement = (data) => api.post('/encaissements', data);
 
 export const deleteEncaissement = (id) => api.delete(`/encaissements/${id}`);
+export const updateEncaissement = (id, data) => api.put(`/encaissements/${id}`, data);
 
 // Caisse (Journal complet)
 export const getCaisseEntries = (dateFrom = '', dateTo = '', limit = 100) => 

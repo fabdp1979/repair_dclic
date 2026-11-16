@@ -6,7 +6,7 @@ import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Plus, Trash2, Euro } from "lucide-react";
 import { toast } from "sonner";
-import { encaisserReparation } from "../lib/api";
+import { encaisserReparation, encaisserCommande } from "../lib/api";
 
 const MODES = [
   { value: "especes", label: "Espèces" },
@@ -16,23 +16,26 @@ const MODES = [
 ];
 
 /**
- * Dialog d'encaissement d'une réparation.
+ * Dialog d'encaissement d'une réparation OU d'une commande.
  * Props :
  *  - open, onOpenChange
- *  - reparation: { id, numero, prix, client_prenom, client_nom }
+ *  - reparation: { id, numero, prix, client_prenom, client_nom } (encaissement fiche réparation)
+ *  - commande: { id, numero, prix_vente, client_prenom, client_nom } (encaissement commande)
  *  - onSuccess: callback après encaissement OK (reload de la liste)
  */
-export default function EncaisserDialog({ open, onOpenChange, reparation, onSuccess }) {
-  const prix = Number(reparation?.prix || 0);
-  const [paiements, setPaiements] = useState([{ mode: "cb", montant: "" }]);
+export default function EncaisserDialog({ open, onOpenChange, reparation, commande, onSuccess }) {
+  const isCommande = !!commande;
+  const entity = isCommande ? commande : reparation;
+  const prix = Number((isCommande ? commande?.prix_vente : reparation?.prix) || 0);
+  const [paiements, setPaiements] = useState([{ mode: "", montant: "" }]);
   const [saving, setSaving] = useState(false);
 
-  // Reset à l'ouverture
+  // Reset à l'ouverture — rien de pré-rempli, pour éviter les erreurs de saisie
   useEffect(() => {
     if (open) {
-      setPaiements([{ mode: "cb", montant: prix ? String(prix.toFixed(2)) : "" }]);
+      setPaiements([{ mode: "", montant: "" }]);
     }
-  }, [open, prix]);
+  }, [open]);
 
   const totalPaiements = paiements.reduce((s, p) => s + (parseFloat(p.montant) || 0), 0);
   const diff = Math.round((totalPaiements - prix) * 100) / 100;
@@ -41,14 +44,16 @@ export default function EncaisserDialog({ open, onOpenChange, reparation, onSucc
     setPaiements((prev) => prev.map((p, i) => (i === idx ? { ...p, [field]: val } : p)));
 
   const addPaiement = () =>
-    setPaiements((prev) => [...prev, { mode: "especes", montant: "" }]);
+    setPaiements((prev) => [...prev, { mode: "", montant: "" }]);
 
   const removePaiement = (idx) =>
     setPaiements((prev) => prev.filter((_, i) => i !== idx));
 
   const submit = async () => {
     if (!prix || prix <= 0) {
-      toast.error("Veuillez saisir un prix sur la fiche avant d'encaisser");
+      toast.error(isCommande
+        ? "Veuillez saisir un prix de vente avant d'encaisser"
+        : "Veuillez saisir un prix sur la fiche avant d'encaisser");
       return;
     }
     const valid = paiements
@@ -65,8 +70,13 @@ export default function EncaisserDialog({ open, onOpenChange, reparation, onSucc
     }
     try {
       setSaving(true);
-      await encaisserReparation(reparation.id, { paiements: valid });
-      toast.success("Encaissement enregistré — fiche marquée comme Réglée");
+      if (isCommande) {
+        await encaisserCommande(commande.id, { paiements: valid });
+        toast.success("Encaissement enregistré — commande marquée comme Réglée");
+      } else {
+        await encaisserReparation(reparation.id, { paiements: valid });
+        toast.success("Encaissement enregistré — fiche marquée comme Réglée");
+      }
       onOpenChange(false);
       onSuccess?.();
     } catch (e) {
@@ -82,7 +92,7 @@ export default function EncaisserDialog({ open, onOpenChange, reparation, onSucc
         <DialogHeader>
           <DialogTitle className="font-outfit flex items-center gap-2">
             <Euro className="w-5 h-5 text-[#84CC16]" />
-            Encaisser la fiche {reparation?.numero}
+            Encaisser {isCommande ? "la commande" : "la fiche"} {entity?.numero}
           </DialogTitle>
         </DialogHeader>
 
@@ -91,7 +101,7 @@ export default function EncaisserDialog({ open, onOpenChange, reparation, onSucc
             <div>
               <p className="text-sm text-slate-500">Client</p>
               <p className="font-medium text-slate-900">
-                {reparation?.client_prenom} {reparation?.client_nom}
+                {entity?.client_prenom} {entity?.client_nom}
               </p>
             </div>
             <div className="text-right">
@@ -112,7 +122,7 @@ export default function EncaisserDialog({ open, onOpenChange, reparation, onSucc
                     onValueChange={(v) => updatePaiement(idx, "mode", v)}
                   >
                     <SelectTrigger className="w-40">
-                      <SelectValue />
+                      <SelectValue placeholder="Mode" />
                     </SelectTrigger>
                     <SelectContent>
                       {MODES.map((m) => (

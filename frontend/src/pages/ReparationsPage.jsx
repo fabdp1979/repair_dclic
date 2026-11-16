@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { 
   Search, Plus, Edit, Trash2, FileText, Send, CheckCircle,
   Wrench, Download, Clock, AlertTriangle, Link as LinkIcon, QrCode,
-  UserPlus, PenLine, Euro, Tag
+  UserPlus, PenLine, Euro, Tag, MoreVertical
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -30,7 +30,7 @@ import {
   getClients, createClient, getClientPdfUrl, getInternalPdfUrl, getCompteRenduPdfUrl, getEtiquettePdfUrl,
   sendRepairEmail, sendRepairSms, exportReparationsExcelUrl, downloadFile
 } from "../lib/api";
-import { formatDateFR } from "../lib/date";
+import { formatDateFR, formatDateTimeFR } from "../lib/date";
 import { detectAuto } from "../hooks/useDeviceMode";
 import ClientCombobox from "../components/ClientCombobox";
 import EncaisserDialog from "../components/EncaisserDialog";
@@ -92,7 +92,7 @@ const emptyReparation = {
   etat_depot: "",
   diagnostic: "",
   action_realisee: "",
-  conseils: "",
+  conseils: "Pensez à sauvegarder régulièrement vos données importantes. ",
   prix: "",
   statut: "Réparation enregistrée",
   statut_interne: "En cours"
@@ -344,7 +344,7 @@ export default function ReparationsPage() {
 
   const handleCreateClient = async (e) => {
     e.preventDefault();
-    if (!clientFormData.nom || !clientFormData.prenom || !clientFormData.telephone) {
+    if (!clientFormData.nom || !clientFormData.prenom || !clientFormData.telephone || !clientFormData.email) {
       toast.error("Veuillez remplir les champs obligatoires");
       return;
     }
@@ -457,17 +457,22 @@ export default function ReparationsPage() {
                   reparation.statut_interne === "Terminé" ||
                   reparation.statut_interne === "Réglé" ||
                   reparation.statut === "Appareil prêt";
+                const STATUT_CARD_COLORS = {
+                  "Réparation enregistrée": "bg-slate-50 border-slate-200",
+                  "En cours de diagnostic": "bg-sky-50 border-sky-200",
+                  "En attente pièce/intervention": "bg-amber-50 border-amber-200",
+                  "En cours de réparation": "bg-rose-50 border-rose-200",
+                };
+                const cardColorClass = isTerminee
+                  ? "bg-[#ECFCCB] border-[#84CC16]/40"
+                  : (STATUT_CARD_COLORS[reparation.statut] || "bg-white border-slate-200");
                 return (
                 <div 
                   key={reparation.id}
-                  className={`border rounded-lg p-4 hover:shadow-sm transition-shadow ${
-                    isTerminee
-                      ? "bg-[#ECFCCB] border-[#84CC16]/40"
-                      : "bg-white border-slate-200"
-                  }`}
+                  className={`border rounded-lg p-4 hover:shadow-sm transition-shadow ${cardColorClass}`}
                   data-testid={`reparation-card-${reparation.id}`}
                 >
-                  <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                  <div className="flex flex-col gap-4">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-2 flex-wrap">
                         <span className="font-mono text-sm font-semibold text-[#84CC16]">
@@ -499,7 +504,7 @@ export default function ReparationsPage() {
                         <div>
                           <p className="text-slate-500 text-xs">Date</p>
                           <p className="text-slate-700">
-                            {formatDateFR(reparation.date_creation)} {reparation.heure_creation}
+                            {formatDateTimeFR(reparation.date_creation)}
                           </p>
                         </div>
                         <div>
@@ -544,11 +549,11 @@ export default function ReparationsPage() {
                       {reparation.statut_interne !== "Terminé" && (
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="text-green-600 border-green-200 hover:bg-green-50"
+                          size="default"
+                          className="text-green-600 border-green-200 hover:bg-green-50 text-base"
                           onClick={() => handleMarkComplete(reparation)}
                         >
-                          <CheckCircle className="w-4 h-4 mr-1" />
+                          <CheckCircle className="w-5 h-5 mr-1.5" />
                           Terminer
                         </Button>
                       )}
@@ -556,42 +561,34 @@ export default function ReparationsPage() {
                       {isIpadDevice && (
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="text-[#84CC16] border-[#84CC16]/30 hover:bg-[#84CC16]/10"
+                          size="default"
+                          className="text-[#84CC16] border-[#84CC16]/30 hover:bg-[#84CC16]/10 text-base"
                           onClick={() => openSignatureKiosque(reparation)}
                           title="Ouvrir la fiche en mode signature plein écran"
                           data-testid={`signature-client-btn-${reparation.id}`}
                         >
-                          <PenLine className="w-4 h-4 mr-1" />
+                          <PenLine className="w-5 h-5 mr-1.5" />
                           Signature client
                         </Button>
                       )}
 
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="default"
                         onClick={() => copySignatureLink(reparation)}
                         title="Copier le lien de signature"
                       >
-                        <LinkIcon className="w-4 h-4" />
+                        <LinkIcon className="w-5 h-5" />
                       </Button>
 
                       <Button
                         variant="outline"
-                        size="sm"
+                        size="default"
+                        className="text-base"
                         onClick={() => window.open(getClientPdfUrl(reparation.id), '_blank')}
                       >
-                        <FileText className="w-4 h-4 mr-1" />
+                        <FileText className="w-5 h-5 mr-1.5" />
                         Client
-                      </Button>
-                      
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => window.open(getInternalPdfUrl(reparation.id), '_blank')}
-                      >
-                        <FileText className="w-4 h-4 mr-1" />
-                        Interne
                       </Button>
 
                       {/* Étiquette imprimable (Dymo / Brother QL) */}
@@ -599,11 +596,12 @@ export default function ReparationsPage() {
                         <DropdownMenuTrigger asChild>
                           <Button
                             variant="outline"
-                            size="sm"
+                            size="default"
+                            className="text-base"
                             data-testid={`etiquette-btn-${reparation.id}`}
                             title="Imprimer une étiquette 62×29 mm"
                           >
-                            <Tag className="w-4 h-4 mr-1" />
+                            <Tag className="w-5 h-5 mr-1.5" />
                             Étiquette
                           </Button>
                         </DropdownMenuTrigger>
@@ -627,13 +625,13 @@ export default function ReparationsPage() {
 
                       <Button
                         variant="outline"
-                        size="sm"
-                        className="text-[#84CC16] border-[#84CC16] hover:bg-[#84CC16]/10"
+                        size="default"
+                        className="text-[#84CC16] border-[#84CC16] hover:bg-[#84CC16]/10 text-base"
                         onClick={() => window.open(getCompteRenduPdfUrl(reparation.id), '_blank')}
                         title="Fiche compte rendu à remettre au client"
                         data-testid={`compte-rendu-btn-${reparation.id}`}
                       >
-                        <FileText className="w-4 h-4 mr-1" />
+                        <FileText className="w-5 h-5 mr-1.5" />
                         Compte rendu
                       </Button>
 
@@ -641,47 +639,54 @@ export default function ReparationsPage() {
                       {!reparation.encaissement_id ? (
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="text-[#65A30D] border-[#84CC16] bg-[#84CC16]/5 hover:bg-[#84CC16]/15"
+                          size="default"
+                          className="text-[#65A30D] border-[#84CC16] bg-[#84CC16]/5 hover:bg-[#84CC16]/15 text-base"
                           onClick={() => { setRepToEncaisser(reparation); setEncaisserDialogOpen(true); }}
                           disabled={!reparation.prix || reparation.prix <= 0}
                           title={!reparation.prix ? "Saisir un prix sur la fiche avant d'encaisser" : "Encaisser la réparation"}
                           data-testid={`encaisser-btn-${reparation.id}`}
                         >
-                          <Euro className="w-4 h-4 mr-1" />
+                          <Euro className="w-5 h-5 mr-1.5" />
                           Encaisser
                         </Button>
                       ) : null}
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => copyTrackingLink(reparation)}
-                        title="Copier lien de suivi"
-                      >
-                        <QrCode className="w-4 h-4" />
-                      </Button>
-                      
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                        onClick={() => handleSendEmail(reparation)}
-                        disabled={sendingEmail === reparation.id || !reparation.client_email}
-                      >
-                        <Send className="w-4 h-4 mr-1" />
-                        Email
-                      </Button>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <Button
+                          variant="outline"
+                          size="default"
+                          className="text-blue-600 border-blue-200 hover:bg-blue-50 text-base"
+                          onClick={() => handleSendEmail(reparation)}
+                          disabled={sendingEmail === reparation.id || !reparation.client_email}
+                        >
+                          <Send className="w-5 h-5 mr-1.5" />
+                          Email
+                          {reparation.email_log && reparation.email_log.length > 0 && (
+                            <span className="ml-1 bg-blue-600 text-white text-xs rounded-full px-1.5 py-0.5 leading-none">
+                              {reparation.email_log.length}
+                            </span>
+                          )}
+                        </Button>
+                        {reparation.email_log && reparation.email_log.length > 0 && (
+                          <div className="text-xs text-slate-500 pl-1">
+                            {reparation.email_log.map((s, i) => (
+                              <div key={i} className="whitespace-nowrap">
+                                ✓ {s.label} — {s.date} {s.heure}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
                       <div className="flex flex-col items-start gap-0.5">
                         <Button
                           variant="outline"
-                          size="sm"
-                          className="text-green-600 border-green-200 hover:bg-green-50"
+                          size="default"
+                          className="text-green-600 border-green-200 hover:bg-green-50 text-base"
                           onClick={() => handleSendSms(reparation)}
                           disabled={sendingSms === reparation.id || !reparation.client_telephone}
                         >
-                          <Send className="w-4 h-4 mr-1" />
+                          <Send className="w-5 h-5 mr-1.5" />
                           SMS
                           {reparation.sms_log && reparation.sms_log.length > 0 && (
                             <span className="ml-1 bg-green-600 text-white text-xs rounded-full px-1.5 py-0.5 leading-none">
@@ -699,18 +704,35 @@ export default function ReparationsPage() {
                           </div>
                         )}
                       </div>
-                      
-                      <Button variant="ghost" size="sm" onClick={() => handleOpenDialog(reparation)}>
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                      
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                        onClick={() => { setSelectedReparation(reparation); setDeleteDialogOpen(true); }}
-                      >
-                        <Trash2 className="w-4 h-4" />
+
+                      {/* Actions secondaires (peu utilisées) regroupées dans un menu */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="default" title="Plus d'actions">
+                            <MoreVertical className="w-5 h-5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="bg-white">
+                          <DropdownMenuItem onClick={() => window.open(getInternalPdfUrl(reparation.id), '_blank')}>
+                            <FileText className="w-4 h-4 mr-2" />
+                            Fiche interne
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => copyTrackingLink(reparation)}>
+                            <QrCode className="w-4 h-4 mr-2" />
+                            Copier lien de suivi (QR)
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="text-red-500 focus:text-red-700 focus:bg-red-50"
+                            onClick={() => { setSelectedReparation(reparation); setDeleteDialogOpen(true); }}
+                          >
+                            <Trash2 className="w-4 h-4 mr-2" />
+                            Supprimer
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      <Button variant="ghost" size="default" onClick={() => handleOpenDialog(reparation)}>
+                        <Edit className="w-5 h-5" />
                       </Button>
                     </div>
                   </div>
@@ -993,21 +1015,6 @@ export default function ReparationsPage() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div>
-                      <Label>Statut interne</Label>
-                      <Select
-                        value={formData.statut_interne}
-                        onValueChange={(value) => setFormData({...formData, statut_interne: value})}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="En cours">En cours</SelectItem>
-                          <SelectItem value="Terminé">Terminé</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1086,12 +1093,13 @@ export default function ReparationsPage() {
                 </div>
               </div>
               <div>
-                <Label htmlFor="new-email">Email</Label>
+                <Label htmlFor="new-email">Email *</Label>
                 <Input
                   id="new-email"
                   type="email"
                   value={clientFormData.email}
                   onChange={(e) => setClientFormData({...clientFormData, email: e.target.value})}
+                  required
                 />
               </div>
             </div>

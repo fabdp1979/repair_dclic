@@ -282,6 +282,7 @@ export default function CaissePage() {
                     <th>Type</th>
                     <th>Montant</th>
                     <th>Description</th>
+                    <th>Référence</th>
                     <th>Mode</th>
                     <th></th>
                   </tr>
@@ -308,6 +309,7 @@ export default function CaissePage() {
                         {entry.type === "entree" ? "+" : "-"}{entry.montant.toFixed(2)} €
                       </td>
                       <td className="text-slate-700">{entry.description}</td>
+                      <td className="text-slate-600 text-sm font-mono">{entry.reference || "-"}</td>
                       <td className="text-slate-500 capitalize">{entry.mode_paiement || "-"}</td>
                       <td>
                         <Button

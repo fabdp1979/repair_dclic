@@ -21,6 +21,7 @@ import Fuse from "fuse.js";
 const emptyClient = {
   nom: "",
   prenom: "",
+  societe: "",
   telephone: "",
   telephone2: "",
   email: "",
@@ -65,7 +66,7 @@ export default function ClientsPage() {
     }
 
     const fuse = new Fuse(clients, {
-      keys: ['nom', 'prenom', 'telephone', 'telephone2', 'email'],
+      keys: ['nom', 'prenom', 'societe', 'telephone', 'telephone2', 'email'],
       threshold: 0.4,
       includeScore: true
     });
@@ -80,6 +81,7 @@ export default function ClientsPage() {
       setFormData({
         nom: client.nom,
         prenom: client.prenom,
+        societe: client.societe || "",
         telephone: client.telephone,
         telephone2: client.telephone2 || "",
         email: client.email || "",
@@ -101,7 +103,7 @@ export default function ClientsPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     
-    if (!formData.nom.trim() || !formData.prenom.trim() || !formData.telephone.trim()) {
+    if (!formData.nom.trim() || !formData.prenom.trim() || !formData.telephone.trim() || !formData.email.trim()) {
       toast.error("Veuillez remplir les champs obligatoires");
       return;
     }
@@ -227,6 +229,7 @@ export default function ClientsPage() {
                 <thead>
                   <tr>
                     <th>Nom</th>
+                    <th>Société</th>
                     <th>Téléphone</th>
                     <th>Email</th>
                     <th className="text-right">Actions</th>
@@ -246,6 +249,9 @@ export default function ClientsPage() {
                             </p>
                           </div>
                         </div>
+                      </td>
+                      <td>
+                        <span className="text-slate-600">{client.societe || "-"}</span>
                       </td>
                       <td>
                         <div className="space-y-1">
@@ -384,13 +390,14 @@ export default function ClientsPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">Email *</Label>
                 <Input
                   id="email"
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({...formData, email: e.target.value})}
                   placeholder="email@exemple.com"
+                  required
                   data-testid="client-email-input"
                 />
               </div>

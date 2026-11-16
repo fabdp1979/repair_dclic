@@ -29,7 +29,7 @@ export default function ReglementsPage() {
     client_nom: "",
     numero_facture: "",
     montant: "",
-    mode_paiement: "cheque",
+    mode_paiement: "",
     remarque: "",
   });
 
@@ -51,11 +51,15 @@ export default function ReglementsPage() {
       toast.error("Veuillez remplir tous les champs obligatoires");
       return;
     }
+    if (!form.mode_paiement) {
+      toast.error("Veuillez choisir un mode de paiement");
+      return;
+    }
     setSaving(true);
     try {
       await createReglement({ ...form, montant: parseFloat(form.montant) });
       toast.success("Règlement enregistré !");
-      setForm({ date: new Date().toISOString().slice(0, 10), client_nom: "", numero_facture: "", montant: "", mode_paiement: "cheque", remarque: "" });
+      setForm({ date: new Date().toISOString().slice(0, 10), client_nom: "", numero_facture: "", montant: "", mode_paiement: "", remarque: "" });
       load();
     } catch {
       toast.error("Erreur lors de l'enregistrement");
@@ -109,6 +113,7 @@ export default function ReglementsPage() {
               value={form.mode_paiement}
               onChange={e => setForm({...form, mode_paiement: e.target.value})}
             >
+              <option value="" disabled>Choisir un mode</option>
               <option value="cheque">Chèque</option>
               <option value="cb">Carte bancaire</option>
             </select>
