@@ -30,7 +30,7 @@ export const getClientReparations = (clientId) => api.get(`/clients/${clientId}/
 export const getClientCommandes = (clientId) => api.get(`/clients/${clientId}/commandes`);
 
 // Reparations
-export const getReparations = (search = '', statut = '', statutInterne = '', limit = 100) => 
+export const getReparations = (search = '', statut = '', statutInterne = '', limit = 2500) => 
   api.get('/reparations', { 
     params: { 
       search: search || undefined, 

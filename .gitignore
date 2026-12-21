@@ -99,3 +99,7 @@ credentials.json
 .credentials
 
 backend/pdfs/
+
+# copies de sauvegarde des patchs
+*.bak_*
+*.avant_*

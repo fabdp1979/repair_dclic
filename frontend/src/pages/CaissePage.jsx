@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { 
-  Plus, Trash2, TrendingUp, TrendingDown, Download, Calendar, BookOpen
+  Plus, Trash2, TrendingUp, TrendingDown, Download, Calendar, BookOpen, RefreshCw
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -18,6 +18,7 @@ import {
 } from "../components/ui/select";
 import { getCaisseEntries, createCaisseEntry, deleteCaisseEntry, exportCaisseExcelUrl, downloadFile } from "../lib/api";
 import { toast } from "sonner";
+import JournalMiseAJourDialog from "../components/JournalMiseAJourDialog";
 
 const MODES_PAIEMENT = [
   { value: "especes", label: "Espèces" },
@@ -43,6 +44,7 @@ export default function CaissePage() {
   const [saving, setSaving] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [journalDialogOpen, setJournalDialogOpen] = useState(false);
 
   useEffect(() => {
     loadEntries();
@@ -156,6 +158,14 @@ export default function CaissePage() {
           <Button variant="outline" onClick={handleExportExcel}>
             <Download className="w-4 h-4 mr-2" />
             Export Excel
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setJournalDialogOpen(true)}
+            data-testid="journal-maj-bouton"
+          >
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Mettre à jour mon journal
           </Button>
           <Button 
             variant="outline"
@@ -329,6 +339,9 @@ export default function CaissePage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Mise à jour du journal à partir du dernier fichier envoyé au comptable */}
+      <JournalMiseAJourDialog open={journalDialogOpen} onOpenChange={setJournalDialogOpen} />
 
       {/* Entry Form Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

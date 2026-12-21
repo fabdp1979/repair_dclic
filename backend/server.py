@@ -1461,19 +1461,7 @@ async def create_reparation(reparation: ReparationCreate):
     rep_doc["client_prenom"] = client.get("prenom")
     rep_doc["client_email"] = client.get("email")
     rep_doc["client_telephone"] = client.get("telephone")
-    if client.get("email"):
-        try:
-            frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
-            tracking_url = f"{frontend_url}/suivi/{rep_doc.get('tracking_id', '')}"
-            pdf_content = generate_client_pdf(rep_doc, client, tracking_url, force_no_signature=True)
-            filename = sanitize_filename(f"Reparation_n{rep_doc['numero']}.pdf")
-            html_content = _build_email_html(client, rep_doc, tracking_url)
-            subject = f"Réparation enregistrée n°{rep_doc['numero']} - {COMPANY_INFO['name']}"
-            await asyncio.to_thread(_send_email_smtp, client["email"], subject, html_content, pdf_content, filename)
-            await db.reparations.update_one({"id": rep_doc["id"]}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}, "$push": {"email_log": {"type": "creation", "label": "Création", "date": datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y"), "heure": datetime.now(timezone.utc).astimezone().strftime("%H:%M"), "email": client["email"]}}})
-            logger.info(f"Mail création envoyé à {client['email']}")
-        except Exception as e:
-            logger.error(f"Echec mail création: {e}")
+    # Mail de création supprimé : l'e-mail part après la signature du client (voir save_signature)
     if client.get("telephone") and SWEEGO_API_KEY:
         try:
             frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
@@ -1704,6 +1692,22 @@ async def save_signature(reparation_id: str, payload: SignatureInput):
             {"_id": "current"},
             {"$set": {"reparation_id": None, "assigned_at": None}},
         )
+    # Envoi du mail au client avec la fiche SIGNEE
+    try:
+        rep_signee = await db.reparations.find_one({"id": reparation_id}, {"_id": 0})
+        client_sig = await db.clients.find_one({"id": rep_signee["client_id"]}, {"_id": 0}) if rep_signee else None
+        if client_sig and client_sig.get("email"):
+            frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
+            tracking_url = f"{frontend_url}/suivi/{rep_signee.get('tracking_id', '')}"
+            pdf_content = generate_client_pdf(rep_signee, client_sig, tracking_url)
+            filename = sanitize_filename(f"Reparation_n{rep_signee['numero']}.pdf")
+            html_content = _build_email_html(client_sig, rep_signee, tracking_url)
+            subject = f"Réparation enregistrée n°{rep_signee['numero']} - {COMPANY_INFO['name']}"
+            await asyncio.to_thread(_send_email_smtp, client_sig["email"], subject, html_content, pdf_content, filename)
+            await db.reparations.update_one({"id": reparation_id}, {"$set": {"email_envoye": True, "date_email": datetime.now(timezone.utc).isoformat()}, "$push": {"email_log": {"type": "signature", "label": "Signature", "date": datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y"), "heure": datetime.now(timezone.utc).astimezone().strftime("%H:%M"), "email": client_sig["email"]}}})
+            logger.info(f"Mail fiche signée envoyé à {client_sig['email']}")
+    except Exception as e:
+        logger.error(f"Echec mail après signature: {e}")
     return {"ok": True, "date_signature": now}
 
 @api_router.delete("/reparations/{reparation_id}/signature")
@@ -3481,6 +3485,18 @@ async def export_caisse_excel(
 
         # Rows 3.. : une ligne par jour trié
         days = _jours_du_mois_sans_dimanche(month_key, months_data[month_key].keys(), date_from, date_to)
+        # ===== GOCARDLESS_EXPORT : lignes GoCardless du mois (colonnes R à U) =====
+        # Une ligne par jour d'arrivée de l'argent sur le compte ; si le jour est pris, le jour suivant.
+        gc_par_jour = {}
+        if days:
+            try:
+                _gc_a, _gc_m = map(int, month_key.split("-"))
+                _gc_lignes = [l for l in await gocardless_sync.lignes_du_mois(db, _gc_a, _gc_m)
+                              if days[0] <= l["date"] <= days[-1]]
+                gc_par_jour, _gc_non_places = gocardless_sync.placer_sur_jours(_gc_lignes, days)
+            except Exception:
+                logger.exception("Export journal : lignes GoCardless indisponibles pour %s", month_key)
+        # ===== GOCARDLESS_EXPORT_FIN =====
         last_data_row = 2
         for i, d in enumerate(days):
             r = 3 + i
@@ -3530,6 +3546,16 @@ async def export_caisse_excel(
             # Q: NOM FACTURE
             if day["nom"]:
                 ws.cell(row=r, column=17, value=", ".join(day["nom"]))
+
+            # R à U : GoCardless (montant net, frais, nom, facture ou échéancier)
+            _gc = gc_par_jour.get(d)
+            if _gc:
+                ws.cell(row=r, column=18, value=_gc["net"])
+                ws.cell(row=r, column=19, value=_gc["frais"])
+                ws.cell(row=r, column=20, value=_gc["nom"])
+                _cell_u = ws.cell(row=r, column=21, value=_gc["facture"])
+                if _gc.get("manque_numero"):
+                    _cell_u.font = Font(italic=True, color="C00000")
 
             # Bordures + fond de couleur sur TOUTES les cellules de la ligne (A..U)
             for col_i in range(1, 22):
@@ -3597,78 +3623,11 @@ async def export_caisse_excel(
 
         month_totals_by_sheet.append((month_key, sname, total_row))
 
-    # ---------- 5. Onglet TOTAUX ----------
-    ws = wb.create_sheet(title="TOTAUX")
-    ws.cell(row=1, column=5, value=f"SOMME PERIODE").font = bold_font
-
-    # Légende couleurs (demande user msg 181)
-    ws.cell(row=1, column=13, value="LÉGENDE :").font = bold_font
-    c = ws.cell(row=1, column=14, value="  Auto-rempli  ")
-    c.fill = auto_fill; c.border = border; c.alignment = center
-    c = ws.cell(row=1, column=15, value="  À remplir  ")
-    c.fill = manual_fill; c.border = border; c.alignment = center
-    c = ws.cell(row=1, column=16, value="  Règlement  ")
-    c.fill = gray_fill; c.border = border; c.alignment = center
-    c = ws.cell(row=1, column=17, value="  Facturation ext.  ")
-    c.fill = beige_fill; c.border = border; c.alignment = center
-    ws.column_dimensions["M"].width = 12
-    ws.column_dimensions["N"].width = 14
-    ws.column_dimensions["O"].width = 14
-    ws.column_dimensions["P"].width = 14
-    ws.column_dimensions["Q"].width = 20
-
-    tot_headers = ["MOIS", "ESPECES", "CHEQUES", "CB", "PNF", "TOTAL CA",
-                   "ENCAISSEM", "DEPENSES", "SOLDE CAISSE", "CHQ+REM", "CB+REM"]
-    for col_i, h in enumerate(tot_headers, start=1):
-        c = ws.cell(row=3, column=col_i, value=h)
-        c.fill = header_fill
-        c.font = header_font
-        c.alignment = center
-        c.border = border
-
-    for i, (month_key, sname, total_row) in enumerate(month_totals_by_sheet):
-        r = 5 + i
-        y, m = map(int, month_key.split("-"))
-        ws.cell(row=r, column=1, value=f"{MONTH_ABBR[m]} {y}")
-        for col_i, col_letter in enumerate(["B", "C", "D", "E", "F", "G", "H", "I", "L", "M"], start=2):
-            ws.cell(row=r, column=col_i, value=f"='{sname}'!{col_letter}{total_row}")
-        # Bordures + fond vert pâle (toutes les cases du tableau récap sont auto-calculées)
-        for col_i in range(1, 12):
-            cell = ws.cell(row=r, column=col_i)
-            cell.border = border
-            cell.fill = auto_fill
-            if col_i > 1:
-                cell.number_format = "#,##0.00"
-
-    # Ligne TOTAUX globale
-    if month_totals_by_sheet:
-        last = 5 + len(month_totals_by_sheet) - 1
-        tot_row = last + 2
-        ws.cell(row=tot_row, column=1, value="TOTAUX :").font = bold_font
-        for col_i in range(2, 12):
-            letter = openpyxl.utils.get_column_letter(col_i)
-            cell = ws.cell(row=tot_row, column=col_i, value=f"=SUM({letter}5:{letter}{last})")
-            cell.font = bold_font
-            cell.number_format = "#,##0.00"
-        # Bordures + fond gris clair sur la ligne totaux globale
-        for col_i in range(1, 12):
-            cell = ws.cell(row=tot_row, column=col_i)
-            cell.border = border
-            cell.fill = total_fill
-
-        # TOTAL CA global
-        ws.cell(row=tot_row + 2, column=5, value="TOTAL CA :").font = bold_font
-        c = ws.cell(row=tot_row + 2, column=6, value=f"=F{tot_row}+I{tot_row}+J{tot_row}+L{tot_row}")
-        c.font = bold_font
-        c.number_format = "#,##0.00"
-        for col_i in (5, 6):
-            cell = ws.cell(row=tot_row + 2, column=col_i)
-            cell.border = border
-            cell.fill = total_fill
-
-    for col_letter, w in {"A": 12, "B": 11, "C": 11, "D": 11, "E": 10, "F": 12,
-                          "G": 12, "H": 12, "I": 14, "J": 12, "K": 12}.items():
-        ws.column_dimensions[col_letter].width = w
+    # ---------- 5. Onglet TOTAUX (exercice du 1er juillet au 30 juin, voir journal_merge.build_totaux) ----------
+    ws = journal_merge.build_totaux(
+        wb,
+        [(int(k[:4]), int(k[5:7]), sname, trow) for k, sname, trow in month_totals_by_sheet],
+    )
 
     # Pas de données -> on crée quand même un onglet courant
     if not ordered_month_keys:
@@ -3698,6 +3657,141 @@ async def export_caisse_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
+
+# ===== JOURNAL_MAJ_BEGIN — Mise à jour du journal de caisse à partir du dernier fichier envoyé au comptable =====
+import sys as _sys
+from fastapi import UploadFile, File, Form
+if str(ROOT_DIR) not in _sys.path:
+    _sys.path.insert(0, str(ROOT_DIR))
+import journal_merge
+
+JOURNAL_MAX_OCTETS = 15 * 1024 * 1024
+JOURNAL_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+async def _journal_lire_fichier(fichier: UploadFile) -> bytes:
+    data = await fichier.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Le fichier est vide.")
+    if len(data) > JOURNAL_MAX_OCTETS:
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux (15 Mo maximum).")
+    if data[:2] != b"PK":
+        raise HTTPException(status_code=400, detail="Ce fichier n'est pas un classeur Excel (.xlsx).")
+    return data
+
+
+def _journal_lire_mois(txt: str):
+    try:
+        return journal_merge.parse_key(txt)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Mois de départ invalide (format attendu : AAAA-MM).")
+
+
+async def _journal_export_frais() -> bytes:
+    """Export frais de l'application : on réutilise export_caisse_excel (tous les paramètres sont passés
+    explicitement car ce sont des Query(...) quand la fonction est appelée directement)."""
+    rep = await export_caisse_excel(
+        date_from=None, date_to=None, year=None, month=None, include_empty_months=True
+    )
+    return rep.body
+
+
+async def _journal_analyser(ref: bytes, frais: bytes, start):
+    try:
+        return await asyncio.to_thread(journal_merge.analyze_journal, ref, frais, start)
+    except Exception:
+        logger.exception("Journal : lecture du fichier de référence impossible")
+        raise HTTPException(
+            status_code=400,
+            detail="Impossible de lire ce fichier Excel. Est-ce bien le journal de caisse envoyé au comptable ?",
+        )
+
+
+@api_router.post("/journal/analyser")
+async def journal_analyser(
+    fichier: UploadFile = File(...),
+    premier_mois: str = Form(...),
+    user: dict = Depends(get_current_user),
+):
+    """Écran de confirmation : liste des mois repris tels quels / recalculés + garde-fous. Ne modifie rien."""
+    ref = await _journal_lire_fichier(fichier)
+    start = _journal_lire_mois(premier_mois)
+    frais = await _journal_export_frais()
+    return await _journal_analyser(ref, frais, start)
+
+
+@api_router.post("/journal/mettre-a-jour")
+async def journal_mettre_a_jour(
+    fichier: UploadFile = File(...),
+    premier_mois: str = Form(...),
+    confirmer_ecrasement: bool = Form(False),
+    user: dict = Depends(get_current_user),
+):
+    """Fusionne le fichier de référence et l'export frais, et renvoie le nouveau classeur."""
+    ref = await _journal_lire_fichier(fichier)
+    start = _journal_lire_mois(premier_mois)
+    frais = await _journal_export_frais()
+    analyse = await _journal_analyser(ref, frais, start)
+    if not analyse["ok"]:
+        raise HTTPException(status_code=400, detail=" ".join(analyse["errors"]))
+    if analyse["overwrites"] and not confirmer_ecrasement:
+        raise HTTPException(
+            status_code=409,
+            detail="Des mois corrigés à la main vont être écrasés : confirmation requise.",
+        )
+    try:
+        contenu, _infos = await asyncio.to_thread(journal_merge.merge_journal, ref, frais, start)
+    except Exception:
+        logger.exception("Journal : échec de la fusion")
+        raise HTTPException(status_code=500, detail="La fusion a échoué. Aucun fichier n'a été modifié.")
+    nom = f"journal_caisse_{datetime.now().strftime('%Y%m%d')}.xlsx"
+    return Response(
+        content=contenu,
+        media_type=JOURNAL_XLSX_MIME,
+        headers={"Content-Disposition": f'attachment; filename="{nom}"'},
+    )
+# ===== JOURNAL_MAJ_END =====
+
+# ===== GOCARDLESS_BEGIN : prélèvements GoCardless (lecture seule chez GoCardless) =====
+import gocardless_sync
+import henrri_match
+
+
+class GCFactureInput(BaseModel):
+    payout_id: str
+    libelle: str
+    numero_facture: str = ""
+
+
+@api_router.get("/gocardless/versements")
+async def gocardless_versements(limit: int = Query(120, ge=1, le=500), user: dict = Depends(get_current_user)):
+    return await gocardless_sync.liste_pour_page(db, limit)
+
+
+@api_router.post("/gocardless/synchroniser")
+async def gocardless_synchroniser(user: dict = Depends(get_current_user)):
+    token = os.environ.get("GOCARDLESS_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="La clé GoCardless n'est pas configurée sur le serveur.")
+    try:
+        resultat = await gocardless_sync.synchroniser(db, token)
+        resultat["factures_henrri"] = await henrri_match.rapprocher(db)
+        return resultat
+    except gocardless_sync.GoCardlessErreur as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        logger.exception("GoCardless : échec de la synchronisation")
+        raise HTTPException(status_code=500, detail="La synchronisation GoCardless a échoué.")
+
+
+@api_router.put("/gocardless/facture")
+async def gocardless_facture(payload: GCFactureInput, user: dict = Depends(get_current_user)):
+    numero = " ".join((payload.numero_facture or "").split())[:200]
+    trouve = await gocardless_sync.maj_numero_facture(db, payload.payout_id, payload.libelle, numero)
+    if not trouve:
+        raise HTTPException(status_code=404, detail="Versement introuvable.")
+    return {"ok": True, "numero_facture": numero}
+# ===== GOCARDLESS_END =====
 
 # Include the router
 app.include_router(api_router)
