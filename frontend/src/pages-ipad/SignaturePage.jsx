@@ -285,7 +285,7 @@ export default function SignaturePage() {
             {data.urgence && (
               <div className="sm:col-span-2">
                 <span className="inline-flex items-center gap-2 bg-red-100 text-red-700 px-3 py-1.5 rounded-full text-sm font-medium">
-                  <AlertTriangle className="w-4 h-4" /> Réparation urgente (+25€)
+                  <AlertTriangle className="w-4 h-4" /> Réparation urgente
                 </span>
               </div>
             )}

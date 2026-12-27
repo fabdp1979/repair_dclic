@@ -112,7 +112,7 @@ export default function ClientDetailPage() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Link to={`/reparations?client=${id}`}>
+              <Link to={`/reparations?newFor=${id}`}>
                 <Button className="bg-[#84CC16] hover:bg-[#65A30D] text-white gap-2">
                   <Wrench className="w-4 h-4" />
                   Nouvelle réparation
@@ -157,7 +157,12 @@ export default function ClientDetailPage() {
                   {reparations.map((rep) => (
                     <div 
                       key={rep.id}
-                      className="flex items-center justify-between p-3 border border-slate-200 rounded-lg hover:bg-slate-50"
+                      role="button"
+                      tabIndex={0}
+                      title="Ouvrir la réparation"
+                      onClick={() => navigate(`/reparations?open=${rep.id}`)}
+                      onKeyDown={(e) => e.key === "Enter" && navigate(`/reparations?open=${rep.id}`)}
+                      className="flex items-center justify-between p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 hover:border-[#84CC16]"
                     >
                       <div>
                         <div className="flex items-center gap-2">

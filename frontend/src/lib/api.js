@@ -100,6 +100,9 @@ export const annulerEncaissementCommande = (id) =>
 export const sendRepairEmail = (id, force = false) =>
   api.post(`/reparations/${id}/send-email`, null, { params: { force } });
 
+export const sendRepairSmsPerso = (id, message) =>
+  api.post(`/reparations/${id}/send-sms-perso`, { message });
+
 export const sendRepairSms = (id) =>
   api.post(`/reparations/${id}/send-sms`);
 

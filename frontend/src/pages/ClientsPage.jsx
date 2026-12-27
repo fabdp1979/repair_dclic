@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useMemo, memo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { 
   Search, Plus, Edit, Trash2, Phone, Mail, User, Wrench, Eye
@@ -28,10 +28,96 @@ const emptyClient = {
   adresse: ""
 };
 
+// Ligne du tableau : ne se redessine que si le client change
+const ClientRow = memo(
+  function ClientRow({ client, onNewReparation, onEdit, onDelete }) {
+    return (
+                    <tr key={client.id} data-testid={`client-row-${client.id}`}>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center">
+                            <User className="w-4 h-4 text-slate-500" />
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-900">
+                              {client.prenom} {client.nom}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="text-slate-600">{client.societe || "-"}</span>
+                      </td>
+                      <td>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1 text-slate-600">
+                            <Phone className="w-3 h-3" />
+                            <span>{client.telephone}</span>
+                          </div>
+                          {client.telephone2 && (
+                            <div className="flex items-center gap-1 text-slate-500 text-sm">
+                              <Phone className="w-3 h-3" />
+                              <span>{client.telephone2}</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        {client.email ? (
+                          <div className="flex items-center gap-1 text-slate-600">
+                            <Mail className="w-3 h-3" />
+                            <span className="truncate max-w-[150px]">{client.email}</span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-[#84CC16] border-[#84CC16]/30 hover:bg-[#84CC16]/10"
+                            onClick={() => onNewReparation(client.id)}
+                            title="Nouvelle réparation"
+                          >
+                            <Wrench className="w-4 h-4" />
+                          </Button>
+                          <Link to={`/clients/${client.id}`}>
+                            <Button variant="ghost" size="sm" title="Voir détails">
+                              <Eye className="w-4 h-4" />
+                            </Button>
+                          </Link>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onEdit(client)}
+                            data-testid={`edit-client-${client.id}`}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-red-500 hover:text-red-700 hover:bg-red-50"
+                            onClick={() => onDelete(client)}
+                            data-testid={`delete-client-${client.id}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+    );
+  },
+  (a, b) => a.client === b.client
+);
+
 export default function ClientsPage() {
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
-  const [filteredClients, setFilteredClients] = useState([]);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -47,8 +133,11 @@ export default function ClientsPage() {
   const loadClients = async () => {
     try {
       const response = await getClients();
-      setClients(response.data);
-      setFilteredClients(response.data);
+      // plus récents en premier (le dernier client créé apparaît en tête)
+      const tries = [...response.data].sort((a, b) =>
+        (b.created_at || "").localeCompare(a.created_at || "")
+      );
+      setClients(tries);
     } catch (error) {
       toast.error("Erreur lors du chargement des clients");
       console.error(error);
@@ -57,23 +146,27 @@ export default function ClientsPage() {
     }
   };
 
-  const handleSearch = useCallback((searchTerm) => {
-    setSearch(searchTerm);
-    
-    if (!searchTerm.trim()) {
-      setFilteredClients(clients);
-      return;
-    }
+  const handleSearch = setSearch;
 
-    const fuse = new Fuse(clients, {
-      keys: ['nom', 'prenom', 'societe', 'telephone', 'telephone2', 'email'],
-      threshold: 0.4,
-      includeScore: true
-    });
+  // Index de recherche construit une seule fois par liste de clients
+  const fuse = useMemo(() => new Fuse(clients, {
+    keys: ['nom', 'prenom', 'societe', 'telephone', 'telephone2', 'email'],
+    threshold: 0.4,
+  }), [clients]);
 
-    const results = fuse.search(searchTerm);
-    setFilteredClients(results.map(r => r.item));
-  }, [clients]);
+  // La recherche démarre 0,2 s après la dernière lettre tapée
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setShowAll(false);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const filteredClients = useMemo(() => {
+    if (!debouncedSearch.trim()) return clients;
+    return fuse.search(debouncedSearch).map(r => r.item);
+  }, [debouncedSearch, clients, fuse]);
 
   const handleOpenDialog = (client = null) => {
     if (client) {
@@ -124,6 +217,7 @@ export default function ClientsPage() {
         toast.success("Client créé avec succès");
       }
       handleCloseDialog();
+      setSearch("");
       loadClients();
     } catch (error) {
       toast.error("Erreur lors de l'enregistrement");
@@ -236,86 +330,27 @@ export default function ClientsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredClients.map((client) => (
-                    <tr key={client.id} data-testid={`client-row-${client.id}`}>
-                      <td>
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center">
-                            <User className="w-4 h-4 text-slate-500" />
-                          </div>
-                          <div>
-                            <p className="font-medium text-slate-900">
-                              {client.prenom} {client.nom}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="text-slate-600">{client.societe || "-"}</span>
-                      </td>
-                      <td>
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1 text-slate-600">
-                            <Phone className="w-3 h-3" />
-                            <span>{client.telephone}</span>
-                          </div>
-                          {client.telephone2 && (
-                            <div className="flex items-center gap-1 text-slate-500 text-sm">
-                              <Phone className="w-3 h-3" />
-                              <span>{client.telephone2}</span>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        {client.email ? (
-                          <div className="flex items-center gap-1 text-slate-600">
-                            <Mail className="w-3 h-3" />
-                            <span className="truncate max-w-[150px]">{client.email}</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="text-[#84CC16] border-[#84CC16]/30 hover:bg-[#84CC16]/10"
-                            onClick={() => handleNewReparation(client.id)}
-                            title="Nouvelle réparation"
-                          >
-                            <Wrench className="w-4 h-4" />
-                          </Button>
-                          <Link to={`/clients/${client.id}`}>
-                            <Button variant="ghost" size="sm" title="Voir détails">
-                              <Eye className="w-4 h-4" />
-                            </Button>
-                          </Link>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOpenDialog(client)}
-                            data-testid={`edit-client-${client.id}`}
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                            onClick={() => openDeleteDialog(client)}
-                            data-testid={`delete-client-${client.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
+                  {filteredClients.slice(0, showAll ? filteredClients.length : 200).map((client) => (
+                    <ClientRow
+                      key={client.id}
+                      client={client}
+                      onNewReparation={handleNewReparation}
+                      onEdit={handleOpenDialog}
+                      onDelete={openDeleteDialog}
+                    />
                   ))}
                 </tbody>
               </table>
+              {!showAll && filteredClients.length > 200 && (
+                <div className="text-center pt-4">
+                  <p className="text-sm text-slate-500 mb-2">
+                    {200} clients affichés sur {filteredClients.length} (les plus récents d'abord)
+                  </p>
+                  <Button variant="outline" onClick={() => setShowAll(true)}>
+                    Afficher tous les clients
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { typesRecette } from "../lib/tarifs";
 import { Plus, Trash2, CreditCard, Calendar, X, Edit } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -19,7 +20,7 @@ import ClientCombobox from "../components/ClientCombobox";
 import { toast } from "sonner";
 
 // Types de recette EXACTS demandés par le client
-const TYPES_RECETTE = [
+const TYPES_BASE = [
   { value: "express_10", label: "Réparation express (<10min) 10€", ttc: 10, ht: 8.33 },
   { value: "rapide_30", label: "Réparation rapide (<30min) 30€", ttc: 30, ht: 25.00 },
   { value: "standard_63", label: "Réparation standard (>30min) 63€", ttc: 63, ht: 52.50 },
@@ -37,6 +38,8 @@ const TYPES_RECETTE = [
   { value: "forfait_63", label: "Réparation standard 63€ (ancien)", ttc: 63, ht: 52.50 },
 ];
 
+const TYPES_RECETTE = typesRecette(TYPES_BASE);
+
 const MODES_PAIEMENT = [
   { value: "especes", label: "Espèces" },
   { value: "cb", label: "Carte bancaire" },
@@ -44,7 +47,7 @@ const MODES_PAIEMENT = [
   { value: "virement", label: "Virement" },
 ];
 
-const getTypeLabel = (value) => TYPES_RECETTE.find((t) => t.value === value)?.label || value;
+const getTypeLabel = (value) => TYPES_BASE.find((t) => t.value === value)?.label.replace(/ \d+€/, "") || value;
 const getModeLabel = (value) => MODES_PAIEMENT.find((m) => m.value === value)?.label || value;
 
 const emptyEntry = {
@@ -534,7 +537,7 @@ export default function EncaissementPage() {
                   </Button>
                 </div>
                 <p className="text-xs text-slate-500 mb-3">
-                  Ex : Forfait 63 € <strong>+</strong> Vente 20 € sur un même encaissement CB.
+                  Ex : Forfait réparation <strong>+</strong> Vente 20 € sur un même encaissement CB.
                 </p>
                 <div className="space-y-2">
                   {formData.lignes.map((ligne, idx) => (

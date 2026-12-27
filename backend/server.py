@@ -435,6 +435,44 @@ TYPES_RECETTE = {
     "forfait_63": {"label": "Réparation standard", "ttc": 63.0, "ht": 52.50},
 }
 
+# ===================== TARIFS 2027 =====================
+_NOUVEAUX_PRIX = {"rapide_30": 35.0, "standard_63": 65.0, "forfait_63": 65.0, "urgence_89": 99.0,
+                  "imprimante_45": 50.0, "recup_sain_63": 65.0, "recup_defectueux_79": 99.0}
+
+def est_tarif_2027(date_iso=None) -> bool:
+    """Vrai à partir du 01/01/2027 00:00 (heure de Paris). Sans date : maintenant."""
+    d = str(date_iso) if date_iso else datetime.now(timezone.utc).isoformat()
+    return d[:19] >= "2026-12-31T23:00:00"
+
+def conditions_pour(date_iso=None) -> dict:
+    """Conditions de réparation avec les prix en vigueur à la date de la fiche."""
+    c = dict(CONDITIONS_REPARATION)
+    if not est_tarif_2027(date_iso):
+        return c
+    for cle, ancien, nouveau in [
+        ("tarifs", "facturée 30 €", "facturée 35 €"), ("tarifs", "facturée 63 €", "facturée 65 €"),
+        ("tarifs", "Les réparations sur matériel Apple ainsi que les réparations urgentes avec prise en charge sous 24 heures sont facturées 89 €.",
+                   "Les réparations sur matériel Apple sont facturées 89 € et les réparations urgentes avec prise en charge sous 24 heures 99 €."),
+        ("recuperation", "63 €", "65 €"), ("recuperation", "79 €", "99 €"),
+        ("imprimantes", "45 €", "50 €"), ("montage", "63 €", "65 €"),
+    ]:
+        c[cle] = c[cle].replace(ancien, nouveau)
+    return c
+
+def type_recette_depuis(prix, forfaits) -> str:
+    """Type de recette d'une fiche : le forfait coché s'il est seul, sinon d'après le prix."""
+    table = {10: "express_10", 30: "rapide_30", 35: "rapide_30", 63: "standard_63", 65: "standard_63",
+             45: "imprimante_45", 50: "imprimante_45", 79: "recup_defectueux_79",
+             89: "apple_89" if est_tarif_2027() else "urgence_89", 99: "urgence_89", 15: "devis_15"}
+    forfaits = forfaits or []
+    if len(forfaits) == 1:
+        k = forfaits[0]
+        anciens = {"express_10": 10, "rapide_30": 30, "standard_63": 63, "urgence_89": 89, "apple_89": 89,
+                   "imprimante_45": 45, "recup_sain_63": 63, "recup_defectueux_79": 79, "devis_15": 15}
+        if any(abs(prix - p) < 0.01 for p in (anciens.get(k, -1), _NOUVEAUX_PRIX.get(k, -1))):
+            return k
+    return next((t for p, t in table.items() if abs(prix - p) < 0.01), "autre")
+
 # Catalogue des forfaits applicables sur une fiche réparation
 FORFAITS_CATALOG = [
     {"key": "express_10", "label": "Réparation express (<10 min)", "prix": 10.0},
@@ -675,7 +713,7 @@ def generate_etiquette_pdf(reparation: dict, client: dict, count: int = 1) -> by
             size_date = _fit_text(date_label, "Helvetica-Oblique", text_w, 7.0, 5.0)
             c.setFont("Helvetica-Oblique", size_date)
             c.setFillGray(0.25)
-            c.drawString(text_x, MARGIN, date_label)
+            c.drawString(text_x, 2.5 * mm, date_label)  # remontée : le bas des lettres était coupé
             c.setFillGray(0)
 
         c.showPage()
@@ -771,7 +809,7 @@ def generate_client_pdf(reparation: dict, client: dict, tracking_url: str = None
     elements.append(Paragraph(f"<b>FICHE DE RÉPARATION N° {reparation['numero']}</b>", section_style))
     elements.append(Paragraph(f"Date: {_fr_date(reparation.get('date_creation'))} - Heure: {_heure_locale(reparation.get('date_creation'), reparation.get('heure_creation', ''))}", normal_style))
     if reparation.get('urgence'):
-        elements.append(Paragraph("<font color='red'><b>⚠ RÉPARATION URGENTE (+25€)</b></font>", normal_style))
+        elements.append(Paragraph("<font color='red'><b>⚠ RÉPARATION URGENTE</b></font>", normal_style))
     elements.append(Spacer(1, 10))
     
     # Client info
@@ -872,31 +910,31 @@ def generate_client_pdf(reparation: dict, client: dict, tracking_url: str = None
     elements.append(PageBreak())
     elements.append(Paragraph("<b>CONDITIONS DE RÉPARATION</b>", section_style))
     elements.append(Paragraph("<b>Prise en charge du matériel :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["prise_en_charge"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["prise_en_charge"], condition_text))
     elements.append(Paragraph("<b>Données et sauvegarde :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["donnees"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["donnees"], condition_text))
     elements.append(Paragraph("<b>Tarifs des réparations :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["tarifs"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["tarifs"], condition_text))
     elements.append(Paragraph("<b>Devis et diagnostic :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["devis"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["devis"], condition_text))
     elements.append(Paragraph("<b>Récupération de données :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["recuperation"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["recuperation"], condition_text))
     elements.append(Paragraph("<b>Imprimantes :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["imprimantes"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["imprimantes"], condition_text))
     elements.append(Paragraph("<b>Montage et matériel Dclic :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["montage"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["montage"], condition_text))
     elements.append(Paragraph("<b>Intervention à domicile :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["domicile"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["domicile"], condition_text))
     elements.append(Paragraph("<b>Délais :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["delais"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["delais"], condition_text))
     elements.append(Paragraph("<b>Garantie :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["garantie"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["garantie"], condition_text))
     elements.append(Paragraph("<b>Abandon du matériel :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["abandon"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["abandon"], condition_text))
     elements.append(Paragraph("<b>Paiement :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["paiement"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["paiement"], condition_text))
     elements.append(Paragraph("<b>Acceptation :</b>", condition_title))
-    elements.append(Paragraph(CONDITIONS_REPARATION["acceptation"], condition_text))
+    elements.append(Paragraph(conditions_pour(reparation.get("date_creation"))["acceptation"], condition_text))
     
     elements.append(Spacer(1, 6))
     # Bloc signature
@@ -1658,7 +1696,7 @@ async def get_reparation_public(reparation_id: str):
         "signature_b64": rep.get("signature_b64"),
         "date_signature": rep.get("date_signature"),
         "nom_signataire": rep.get("nom_signataire"),
-        "conditions": CONDITIONS_REPARATION,
+        "conditions": conditions_pour(rep.get("date_creation")),
         "company": COMPANY_INFO,
     }
 
@@ -1761,14 +1799,7 @@ async def encaisser_reparation(reparation_id: str, payload: EncaisserReparationP
     # Type de recette : fourni OU déduit du prix
     type_recette = payload.type_recette
     if not type_recette:
-        if abs(prix - 63) < 0.01: type_recette = "standard_63"
-        elif abs(prix - 30) < 0.01: type_recette = "rapide_30"
-        elif abs(prix - 10) < 0.01: type_recette = "express_10"
-        elif abs(prix - 89) < 0.01: type_recette = "urgence_89"
-        elif abs(prix - 45) < 0.01: type_recette = "imprimante_45"
-        elif abs(prix - 79) < 0.01: type_recette = "recup_defectueux_79"
-        elif abs(prix - 15) < 0.01: type_recette = "devis_15"
-        else: type_recette = "autre"
+        type_recette = type_recette_depuis(prix, rep.get("forfaits"))
 
     now = datetime.now(timezone.utc).isoformat()
     enc_id = str(uuid.uuid4())
@@ -1797,7 +1828,7 @@ async def encaisser_reparation(reparation_id: str, payload: EncaisserReparationP
         {"$set": {
             "encaissement_id": enc_id,
             "date_paiement": now,
-            "statut_interne": "Réglé",
+            "statut_interne": "Terminé",
             "statut": "Appareil prêt",
             "date_modification": now,
         }}
@@ -2410,6 +2441,41 @@ async def delete_reglement_differe(reglement_id: str):
 
 # ===================== EMAIL =====================
 
+from zoneinfo import ZoneInfo
+class SmsPersoInput(BaseModel):
+    message: str
+
+_GSM7 = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+_GSM7_DOUBLE = set("^{}\\[~]|€")
+
+@api_router.post("/reparations/{reparation_id}/send-sms-perso")
+async def send_repair_sms_perso(reparation_id: str, payload: SmsPersoInput, user: dict = Depends(get_current_user)):
+    """Envoi d'un SMS au texte libre, limité à un seul SMS"""
+    message = payload.message.replace("\r\n", "\n").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Le message est vide")
+    if all(c in _GSM7 or c in _GSM7_DOUBLE for c in message):
+        longueur, limite = sum(2 if c in _GSM7_DOUBLE else 1 for c in message), 160
+    else:
+        longueur, limite = len(message.encode("utf-16-le")) // 2, 70
+    if longueur > limite:
+        raise HTTPException(status_code=400, detail=f"Message trop long ({longueur}/{limite})")
+    rep = await db.reparations.find_one({"id": reparation_id}, {"_id": 0})
+    if not rep:
+        raise HTTPException(status_code=404, detail="Réparation non trouvée")
+    client = await db.clients.find_one({"id": rep["client_id"]}, {"_id": 0})
+    if not client or not client.get("telephone"):
+        raise HTTPException(status_code=400, detail="Le client n'a pas de numéro de téléphone")
+    try:
+        await asyncio.to_thread(_send_sms_sweego, client["telephone"], message)
+    except Exception as e:
+        logger.error(f"Echec SMS personnalise: {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur SMS: {str(e)}")
+    now = datetime.now(ZoneInfo("Europe/Paris"))
+    await db.reparations.update_one({"id": reparation_id}, {"$push": {"sms_log": {"type": "perso", "label": "Perso", "date": now.strftime("%d/%m/%Y"), "heure": now.strftime("%H:%M"), "telephone": client["telephone"], "message": message}}})
+    return {"status": "success"}
+
+
 @api_router.post("/reparations/{reparation_id}/send-sms")
 async def send_repair_sms(reparation_id: str):
     """Envoi manuel SMS au client"""
@@ -2805,7 +2871,12 @@ def _normalize_entry_date(value):
 @api_router.get("/encaissements/types")
 async def get_types_recette():
     """Get available receipt types"""
-    return {"types": TYPES_RECETTE}
+    types = {k: dict(v) for k, v in TYPES_RECETTE.items()}
+    if est_tarif_2027():
+        for k, p in _NOUVEAUX_PRIX.items():
+            if k in types:
+                types[k].update(ttc=p, ht=round(p / 1.2, 2))
+    return {"types": types}
 
 @api_router.post("/encaissements", response_model=Encaissement)
 async def create_encaissement(encaissement: EncaissementCreate):
@@ -3035,9 +3106,9 @@ async def get_caisse_entries(
 
     type_labels = {
         "forfait_63": "Forfait réparation 63€",
-        "rapide_30": "Réparation rapide 30€",
-        "express_10": "Réparation express 10€",
-        "devis_15": "Devis 15€",
+        "rapide_30": "Réparation rapide",
+        "express_10": "Réparation express",
+        "devis_15": "Devis",
         "ventes": "Ventes",
         "autre": "Autre recette",
     }
@@ -3247,9 +3318,9 @@ async def export_caisse_excel(
 
     TYPE_LABELS = {
         "forfait_63": "Forfait réparation 63€",
-        "rapide_30": "Réparation rapide 30€",
-        "express_10": "Réparation express 10€",
-        "devis_15": "Devis 15€",
+        "rapide_30": "Réparation rapide",
+        "express_10": "Réparation express",
+        "devis_15": "Devis",
         "ventes": "Ventes",
         "autre": "Autre recette",
     }
@@ -3792,6 +3863,74 @@ async def gocardless_facture(payload: GCFactureInput, user: dict = Depends(get_c
         raise HTTPException(status_code=404, detail="Versement introuvable.")
     return {"ok": True, "numero_facture": numero}
 # ===== GOCARDLESS_END =====
+
+# ===================== PROTECTION DE L'API =====================
+import json as _jsonsec, re as _resec
+from starlette.responses import JSONResponse as _JSONResponse
+
+_PUBLIC = [("GET", r"/api/suivi/[^/]+"), ("GET", r"/api/privacy-policy"),
+           ("GET", r"/api/auth/setup-required"), ("POST", r"/api/auth/(login|setup|logout)")]
+_IPAD = [("GET", r"/api/ipad/current"), ("PUT", r"/api/ipad/heartbeat"), ("POST", r"/api/ipad/release"),
+         ("GET", r"/api/reparations/[^/]+/public"), ("POST|DELETE", r"/api/reparations/[^/]+/signature")]
+
+def _correspond(regles, methode, chemin):
+    return any(_resec.fullmatch(m, methode) and _resec.fullmatch(c, chemin) for m, c in regles)
+
+async def _utilisateur(jeton, type_attendu):
+    if not jeton:
+        return None
+    try:
+        p = pyjwt.decode(jeton, _jwt_secret(), algorithms=[JWT_ALGORITHM])
+    except pyjwt.InvalidTokenError:
+        return None
+    if p.get("type") != type_attendu:
+        return None
+    return await db.users.find_one({"id": p["sub"]}, {"_id": 0, "password_hash": 0})
+
+def _cookie(reponse, nom, jeton, duree):
+    reponse.set_cookie(nom, jeton, max_age=duree, httponly=True, secure=True, samesite="lax", path="/api")
+
+@app.middleware("http")
+async def proteger_api(request: Request, call_next):
+    chemin, methode = request.url.path.rstrip("/"), request.method
+    if methode == "HEAD":
+        methode = "GET"
+    if not (chemin == "/api" or chemin.startswith("/api/")) or methode == "OPTIONS":
+        return await call_next(request)
+
+    auth = request.headers.get("Authorization", "")
+    jeton = auth[7:] if auth.startswith("Bearer ") else None
+    utilisateur = await _utilisateur(jeton, "access")
+    if not utilisateur:
+        jeton = request.cookies.get("dclic_session")
+        utilisateur = await _utilisateur(jeton, "access")
+
+    if not utilisateur and not _correspond(_PUBLIC, methode, chemin):
+        ipad = _correspond(_IPAD, methode, chemin) and await _utilisateur(request.cookies.get("dclic_ipad"), "ipad")
+        if not ipad:
+            return _JSONResponse({"detail": "Non authentifié"}, status_code=401)
+
+    reponse = await call_next(request)
+    duree = ACCESS_TOKEN_EXPIRE_HOURS * 3600
+
+    if chemin == "/api/auth/logout":
+        reponse.delete_cookie("dclic_session", path="/api")
+        reponse.delete_cookie("dclic_ipad", path="/api")
+    elif chemin in ("/api/auth/login", "/api/auth/setup") and reponse.status_code == 200:
+        corps = b"".join([morceau async for morceau in reponse.body_iterator])
+        donnees = _jsonsec.loads(corps)
+        reponse = _JSONResponse(donnees)
+        _cookie(reponse, "dclic_session", donnees["access_token"], duree)
+    elif utilisateur:
+        _cookie(reponse, "dclic_session", jeton, duree)
+        # l'iPad connecté une fois reste autorisé un an, pour la signature uniquement
+        if chemin == "/api/ipad/current":
+            an = 365 * 24 * 3600
+            ipad = pyjwt.encode({"sub": utilisateur["id"], "type": "ipad",
+                                 "exp": datetime.now(timezone.utc) + timedelta(seconds=an)},
+                                _jwt_secret(), algorithm=JWT_ALGORITHM)
+            _cookie(reponse, "dclic_ipad", ipad, an)
+    return reponse
 
 # Include the router
 app.include_router(api_router)

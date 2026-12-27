@@ -25,6 +25,7 @@ import EncaissementPage from "./pages/EncaissementPage";
 import CaissePage from "./pages/CaissePage";
 import ParametresPage from "./pages/ParametresPage";
 import ReglementsPage from "./pages/ReglementsPage";
+import RelancesPage from "./pages/RelancesPage";
 import NotesPage from "./pages/NotesPage";
 import PrelevementsPage from "./pages/PrelevementsPage";
 
@@ -65,6 +66,7 @@ function App() {
             <Route path="/encaissement" element={<ProtectedRoute><EncaissementPage /></ProtectedRoute>} />
             <Route path="/caisse" element={<ProtectedRoute><CaissePage /></ProtectedRoute>} />
             <Route path="/parametres" element={<ProtectedRoute><ParametresPage /></ProtectedRoute>} />
+            <Route path="/relances" element={<ProtectedRoute><RelancesPage /></ProtectedRoute>} />
             <Route path="/reglements" element={<ProtectedRoute><ReglementsPage /></ProtectedRoute>} />
             <Route path="/notes" element={<ProtectedRoute><NotesPage /></ProtectedRoute>} />
             <Route path="/prelevements" element={<ProtectedRoute><PrelevementsPage /></ProtectedRoute>} />

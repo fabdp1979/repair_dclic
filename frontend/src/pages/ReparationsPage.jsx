@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { 
   Search, Plus, Edit, Trash2, FileText, Send, CheckCircle,
   Wrench, Download, Clock, AlertTriangle, Link as LinkIcon, QrCode,
@@ -31,9 +31,11 @@ import {
   sendRepairEmail, sendRepairSms, exportReparationsExcelUrl, downloadFile
 } from "../lib/api";
 import { formatDateFR, formatDateTimeFR } from "../lib/date";
+import { catalogueForfaits } from "../lib/tarifs";
 import { detectAuto } from "../hooks/useDeviceMode";
 import ClientCombobox from "../components/ClientCombobox";
 import EncaisserDialog from "../components/EncaisserDialog";
+import SmsPersoDialog from "../components/SmsPersoDialog";
 import { toast } from "sonner";
 import Fuse from "fuse.js";
 
@@ -102,6 +104,8 @@ const emptyClient = { nom: "", prenom: "", telephone: "", telephone2: "", email:
 
 export default function ReparationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const retourClient = useRef(null);
   const [reparations, setReparations] = useState([]);
   const [filteredReparations, setFilteredReparations] = useState([]);
   const [clients, setClients] = useState([]);
@@ -119,12 +123,29 @@ export default function ReparationsPage() {
   const [saving, setSaving] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(null);
   const [sendingSms, setSendingSms] = useState(null);
+  const [smsPerso, setSmsPerso] = useState(null);
   const [forceEmailDialog, setForceEmailDialog] = useState({ open: false, reparation: null });
+  const forfaitsDispo = catalogueForfaits(FORFAITS_CATALOG, selectedReparation?.date_creation);
   const isIpadDevice = detectAuto() === "ipad";
 
   useEffect(() => {
     loadData();
   }, []);
+
+  // Ouverture d'une réparation depuis la fiche client (?open=id)
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (!openId || !reparations.length) return;
+    const rep = reparations.find((x) => x.id === openId);
+    if (rep) {
+      retourClient.current = searchParams.get("retour") === "/relances" ? "/relances" : `/clients/${rep.client_id}`;
+      handleOpenDialog(rep);
+    } else {
+      toast.error("Réparation introuvable");
+    }
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reparations, searchParams, setSearchParams]);
 
   // Auto-open new repair dialog when navigating with ?newFor=clientId
   useEffect(() => {
@@ -206,6 +227,11 @@ export default function ReparationsPage() {
   };
 
   const handleCloseDialog = () => {
+    // on revient sur la fiche client si on venait de là
+    if (retourClient.current) {
+      navigate(retourClient.current);
+      retourClient.current = null;
+    }
     setDialogOpen(false);
     setSelectedReparation(null);
     setFormData(emptyReparation);
@@ -457,6 +483,7 @@ export default function ReparationsPage() {
                   reparation.statut_interne === "Terminé" ||
                   reparation.statut_interne === "Réglé" ||
                   reparation.statut === "Appareil prêt";
+                const isSav = isTerminee && !reparation.encaissement_id && reparation.prix === 0;
                 const STATUT_CARD_COLORS = {
                   "Réparation enregistrée": "bg-slate-50 border-slate-200",
                   "En cours de diagnostic": "bg-sky-50 border-sky-200",
@@ -464,7 +491,9 @@ export default function ReparationsPage() {
                   "En cours de réparation": "bg-rose-50 border-rose-200",
                 };
                 const cardColorClass = isTerminee
-                  ? "bg-[#ECFCCB] border-[#84CC16]/40"
+                  ? (reparation.encaissement_id
+                      ? "bg-[#ECFCCB] border-[#84CC16]/40"
+                      : (isSav ? "bg-teal-50 border-teal-300" : "bg-violet-50 border-violet-300"))
                   : (STATUT_CARD_COLORS[reparation.statut] || "bg-white border-slate-200");
                 return (
                 <div 
@@ -546,7 +575,13 @@ export default function ReparationsPage() {
                         </span>
                       ) : null}
 
-                      {reparation.statut_interne !== "Terminé" && (
+                      {isSav && (
+                        <span className="inline-flex items-center gap-1 bg-teal-50 text-teal-700 px-2 py-1 rounded-full text-xs font-medium border border-teal-300" title="Prix à 0 € : aucun encaissement nécessaire">
+                          Sans paiement (SAV)
+                        </span>
+                      )}
+
+                      {reparation.statut_interne !== "Terminé" && reparation.statut_interne !== "Réglé" && (
                         <Button
                           variant="outline"
                           size="default"
@@ -636,7 +671,7 @@ export default function ReparationsPage() {
                       </Button>
 
                       {/* Encaisser / Déjà réglé */}
-                      {!reparation.encaissement_id ? (
+                      {!reparation.encaissement_id && reparation.prix !== 0 ? (
                         <Button
                           variant="outline"
                           size="default"
@@ -694,10 +729,20 @@ export default function ReparationsPage() {
                             </span>
                           )}
                         </Button>
+                        <Button
+                          variant="outline"
+                          size="default"
+                          className="text-green-600 border-green-200 hover:bg-green-50 text-base"
+                          onClick={() => setSmsPerso(reparation)}
+                          disabled={!reparation.client_telephone}
+                        >
+                          <PenLine className="w-5 h-5 mr-1.5" />
+                          SMS perso
+                        </Button>
                         {reparation.sms_log && reparation.sms_log.length > 0 && (
                           <div className="text-xs text-slate-500 pl-1">
                             {reparation.sms_log.map((s, i) => (
-                              <div key={i} className="whitespace-nowrap">
+                              <div key={i} className="whitespace-nowrap" title={s.message || ""}>
                                 ✓ {s.label} — {s.date} {s.heure}
                               </div>
                             ))}
@@ -745,7 +790,7 @@ export default function ReparationsPage() {
       </Card>
 
       {/* Reparation Form Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={(o) => (o ? setDialogOpen(true) : handleCloseDialog())}>
         <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto bg-white">
           <DialogHeader>
             <DialogTitle className="font-outfit">
@@ -821,7 +866,7 @@ export default function ReparationsPage() {
                   Sélectionnez les forfaits et options appliqués sur cette réparation. Le prix total reste à saisir manuellement plus bas.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {FORFAITS_CATALOG.map((f) => {
+                  {forfaitsDispo.map((f) => {
                     const checked = formData.forfaits?.includes(f.key) || false;
                     return (
                       <div key={f.key} className="flex items-start gap-2 bg-white border border-slate-200 rounded p-2">
@@ -852,7 +897,7 @@ export default function ReparationsPage() {
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-[#84CC16]" data-testid="forfaits-total">
                       {(formData.forfaits || [])
-                        .reduce((s, k) => s + (FORFAITS_CATALOG.find((f) => f.key === k)?.prix || 0), 0)
+                        .reduce((s, k) => s + (forfaitsDispo.find((f) => f.key === k)?.prix || 0), 0)
                         .toFixed(2)} €
                     </span>
                     <Button
@@ -861,7 +906,7 @@ export default function ReparationsPage() {
                       variant="outline"
                       onClick={() => {
                         const total = (formData.forfaits || [])
-                          .reduce((s, k) => s + (FORFAITS_CATALOG.find((f) => f.key === k)?.prix || 0), 0);
+                          .reduce((s, k) => s + (forfaitsDispo.find((f) => f.key === k)?.prix || 0), 0);
                         setFormData({ ...formData, prix: total ? total.toFixed(2) : "" });
                       }}
                       disabled={!(formData.forfaits || []).length}
@@ -1170,6 +1215,8 @@ export default function ReparationsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <SmsPersoDialog reparation={smsPerso} onClose={() => setSmsPerso(null)} onSuccess={loadData} />
 
       {/* Dialog d'encaissement */}
       <EncaisserDialog
