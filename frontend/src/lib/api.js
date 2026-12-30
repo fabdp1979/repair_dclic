@@ -166,7 +166,7 @@ export const deleteEncaissement = (id) => api.delete(`/encaissements/${id}`);
 export const updateEncaissement = (id, data) => api.put(`/encaissements/${id}`, data);
 
 // Caisse (Journal complet)
-export const getCaisseEntries = (dateFrom = '', dateTo = '', limit = 100) => 
+export const getCaisseEntries = (dateFrom = '', dateTo = '', limit = 2000) => 
   api.get('/caisse', { 
     params: { 
       date_from: dateFrom || undefined, 

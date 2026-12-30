@@ -3099,10 +3099,10 @@ async def get_caisse_entries(
             query["date"] = date_query
 
     # Manual caisse entries
-    entries = await db.caisse.find(query, {"_id": 0}).to_list(limit)
+    entries = await db.caisse.find(query, {"_id": 0}).sort("date", -1).to_list(limit)
 
     # Also include encaissements (recettes quotidiennes) comme entrées de caisse automatiques
-    encaissements = await db.encaissements.find(query, {"_id": 0}).to_list(limit)
+    encaissements = await db.encaissements.find(query, {"_id": 0}).sort("date", -1).to_list(limit)
 
     type_labels = {
         "forfait_63": "Forfait réparation 63€",
