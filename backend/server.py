@@ -1500,18 +1500,6 @@ async def create_reparation(reparation: ReparationCreate):
     rep_doc["client_email"] = client.get("email")
     rep_doc["client_telephone"] = client.get("telephone")
     # Mail de création supprimé : l'e-mail part après la signature du client (voir save_signature)
-    if client.get("telephone") and SWEEGO_API_KEY:
-        try:
-            frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
-            tracking_url = f"{frontend_url}/suivi/{rep_doc.get('tracking_id', '')}"
-            sms_msg = f"Bonjour {client.get('prenom','')}, votre reparation n°{rep_doc['numero']} est enregistree chez D-Clic Informatique. Suivi : {tracking_url}"
-            await asyncio.to_thread(_send_sms_sweego, client["telephone"], sms_msg)
-            logger.info(f"SMS creation envoye a {client['telephone']}")
-            from datetime import datetime as _dt
-            _now = _dt.now()
-            await db.reparations.update_one({"id": rep_doc["id"]}, {"$push": {"sms_log": {"type": "depot", "label": "Dépôt", "date": _now.strftime("%d/%m/%Y"), "heure": _now.strftime("%H:%M"), "telephone": client["telephone"]}}})
-        except Exception as e:
-            logger.error(f"Echec SMS creation: {e}")
     return rep_doc
 
 @api_router.get("/reparations", response_model=List[Reparation])
@@ -1746,6 +1734,19 @@ async def save_signature(reparation_id: str, payload: SignatureInput):
             logger.info(f"Mail fiche signée envoyé à {client_sig['email']}")
     except Exception as e:
         logger.error(f"Echec mail après signature: {e}")
+    # SMS de dépôt : après la signature, une seule fois par fiche
+    try:
+        rep_sms = await db.reparations.find_one({"id": reparation_id}, {"_id": 0})
+        client_sms = await db.clients.find_one({"id": rep_sms["client_id"]}, {"_id": 0}) if rep_sms else None
+        deja = any(e.get("type") == "depot" for e in (rep_sms or {}).get("sms_log") or [])
+        if client_sms and client_sms.get("telephone") and SWEEGO_API_KEY and not deja:
+            frontend_url = os.environ.get('FRONTEND_URL', 'https://app.d-clic-informatique.fr')
+            sms_msg = f"Bonjour {client_sms.get('prenom','')}, votre reparation no {rep_sms['numero']} est enregistree chez D-Clic Informatique. Suivi : {frontend_url}/suivi/{rep_sms.get('tracking_id', '')}"
+            await asyncio.to_thread(_send_sms_sweego, client_sms["telephone"], sms_msg)
+            _now = datetime.now().astimezone()
+            await db.reparations.update_one({"id": reparation_id}, {"$push": {"sms_log": {"type": "depot", "label": "Dépôt", "date": _now.strftime("%d/%m/%Y"), "heure": _now.strftime("%H:%M"), "telephone": client_sms["telephone"]}}})
+    except Exception as e:
+        logger.error(f"Echec SMS apres signature: {e}")
     return {"ok": True, "date_signature": now}
 
 @api_router.delete("/reparations/{reparation_id}/signature")
