@@ -235,6 +235,7 @@ class ClientUpdate(BaseModel):
     adresse: Optional[str] = None
 
 class Client(ClientBase):
+    sms_log: Optional[list] = None
     id: str
     created_at: str
     updated_at: str
@@ -388,6 +389,7 @@ class CommandeUpdate(BaseModel):
     remarques: Optional[str] = None
 
 class Commande(CommandeBase):
+    sms_log: Optional[list] = None
     id: str
     numero: str
     date_creation: str
@@ -2475,6 +2477,41 @@ async def send_repair_sms_perso(reparation_id: str, payload: SmsPersoInput, user
     now = datetime.now(ZoneInfo("Europe/Paris"))
     await db.reparations.update_one({"id": reparation_id}, {"$push": {"sms_log": {"type": "perso", "label": "Perso", "date": now.strftime("%d/%m/%Y"), "heure": now.strftime("%H:%M"), "telephone": client["telephone"], "message": message}}})
     return {"status": "success"}
+
+
+async def _sms_libre(collection, doc_id: str, client_id: str, texte: str):
+    """SMS libre depuis une fiche client ou une commande, limité à un seul SMS"""
+    message = texte.replace("\r\n", "\n").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Le message est vide")
+    if all(c in _GSM7 or c in _GSM7_DOUBLE for c in message):
+        longueur, limite = sum(2 if c in _GSM7_DOUBLE else 1 for c in message), 160
+    else:
+        longueur, limite = len(message.encode("utf-16-le")) // 2, 70
+    if longueur > limite:
+        raise HTTPException(status_code=400, detail=f"Message trop long ({longueur}/{limite})")
+    client = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if not client or not client.get("telephone"):
+        raise HTTPException(status_code=400, detail="Le client n'a pas de numéro de téléphone")
+    try:
+        await asyncio.to_thread(_send_sms_sweego, client["telephone"], message)
+    except Exception as e:
+        logger.error(f"Echec SMS libre: {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur SMS: {str(e)}")
+    now = datetime.now().astimezone()
+    await collection.update_one({"id": doc_id}, {"$push": {"sms_log": {"date": now.strftime("%d/%m/%Y"), "heure": now.strftime("%H:%M"), "telephone": client["telephone"], "message": message}}})
+    return {"status": "success"}
+
+@api_router.post("/clients/{client_id}/send-sms-perso")
+async def send_client_sms_perso(client_id: str, payload: SmsPersoInput, user: dict = Depends(get_current_user)):
+    return await _sms_libre(db.clients, client_id, client_id, payload.message)
+
+@api_router.post("/commandes/{commande_id}/send-sms-perso")
+async def send_commande_sms_perso(commande_id: str, payload: SmsPersoInput, user: dict = Depends(get_current_user)):
+    commande = await db.commandes.find_one({"id": commande_id}, {"_id": 0})
+    if not commande:
+        raise HTTPException(status_code=404, detail="Commande non trouvée")
+    return await _sms_libre(db.commandes, commande_id, commande["client_id"], payload.message)
 
 
 @api_router.post("/reparations/{reparation_id}/send-sms")

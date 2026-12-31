@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
+import SmsPersoDialog from "../components/SmsPersoDialog";
 import { 
   Search, Plus, Edit, Trash2, ShoppingCart, Check, Package, Truck, Eraser
 } from "lucide-react";
@@ -20,7 +22,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import EncaisserDialog from "../components/EncaisserDialog";
 import { 
-  getCommandes, createCommande, updateCommande, deleteCommande, getClients, purgeCompletedCommandes, createClient
+  getCommandes, createCommande, updateCommande, deleteCommande, getClients, purgeCompletedCommandes, createClient, sendCommandeSmsPerso
 } from "../lib/api";
 import ClientCombobox from "../components/ClientCombobox";
 import { toast } from "sonner";
@@ -65,6 +67,28 @@ export default function CommandesPage() {
   const [purgeDialogOpen, setPurgeDialogOpen] = useState(false);
   const [encaisserDialogOpen, setEncaisserDialogOpen] = useState(false);
   const [cmdToEncaisser, setCmdToEncaisser] = useState(null);
+  const [sms, setSms] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // "Nouvelle commande" depuis la fiche client
+  useEffect(() => {
+    const clientId = searchParams.get("client");
+    if (!clientId) return;
+    setSelectedCommande(null);
+    setFormData({ ...emptyCommande, client_id: clientId });
+    setDialogOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const prevenir = (commande, clientId = commande.client_id) => {
+    const c = clients.find((x) => x.id === clientId);
+    if (!c?.telephone) return toast.error("Ce client n'a pas de numéro de téléphone");
+    setSms({
+      id: commande.id,
+      client_telephone: c.telephone,
+      texte: `Bonjour ${c.prenom || ""}, votre commande est arrivée. Vous pouvez venir la récupérer chez D-Clic Informatique.`,
+    });
+  };
 
   useEffect(() => {
     loadData();
@@ -154,6 +178,9 @@ export default function CommandesPage() {
       if (selectedCommande) {
         await updateCommande(selectedCommande.id, dataToSend);
         toast.success("Commande modifiée");
+        if (dataToSend.statut === "Reçu" && selectedCommande.statut !== "Reçu") {
+          prevenir(selectedCommande, dataToSend.client_id);
+        }
       } else {
         await createCommande(dataToSend);
         toast.success("Commande créée");
@@ -204,6 +231,7 @@ export default function CommandesPage() {
     try {
       await updateCommande(commande.id, { statut: newStatus });
       toast.success(`Statut mis à jour: ${newStatus}`);
+      if (newStatus === "Reçu") prevenir(commande);
       loadData();
     } catch (error) {
       toast.error("Erreur lors de la mise à jour");
@@ -397,6 +425,12 @@ export default function CommandesPage() {
                         >
                           <Check className="w-4 h-4 mr-1" />
                           Reçu
+                        </Button>
+                      )}
+                      {cmd.statut === "Reçu" && (
+                        <Button variant="outline" size="sm" className="text-green-600" onClick={() => prevenir(cmd)}
+                          title={cmd.sms_log?.length ? cmd.sms_log.slice(-1)[0].message : ""}>
+                          {cmd.sms_log?.length ? `Prévenu le ${cmd.sms_log.slice(-1)[0].date}` : "Prévenir par SMS"}
                         </Button>
                       )}
                       {cmd.statut === "Reçu" && (
@@ -640,6 +674,9 @@ export default function CommandesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <SmsPersoDialog reparation={sms} texteInitial={sms?.texte || ""}
+        envoyerSms={sendCommandeSmsPerso} onClose={() => setSms(null)} onSuccess={loadData} />
 
       <EncaisserDialog
         open={encaisserDialogOpen}

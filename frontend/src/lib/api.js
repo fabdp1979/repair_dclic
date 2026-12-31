@@ -219,3 +219,8 @@ export const setupAdmin = (data) => api.post('/auth/setup', data);
 
 
 export default api;
+
+export const sendClientSmsPerso = (id, message) =>
+  api.post(`/clients/${id}/send-sms-perso`, { message });
+export const sendCommandeSmsPerso = (id, message) =>
+  api.post(`/commandes/${id}/send-sms-perso`, { message });

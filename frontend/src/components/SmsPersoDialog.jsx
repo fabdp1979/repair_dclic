@@ -16,7 +16,7 @@ const simplifier = (t) => Array.from(t).map((c) =>
     : c === "°" ? "o" : c === "œ" ? "oe" : c.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 ).join("");
 
-export default function SmsPersoDialog({ reparation, onClose, onSuccess, texteInitial = "" }) {
+export default function SmsPersoDialog({ reparation, onClose, onSuccess, texteInitial = "", envoyerSms = sendRepairSmsPerso }) {
   const [texte, setTexte] = useState("");
   const [envoi, setEnvoi] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -31,7 +31,7 @@ export default function SmsPersoDialog({ reparation, onClose, onSuccess, texteIn
   const envoyer = async () => {
     setEnvoi(true);
     try {
-      await sendRepairSmsPerso(reparation.id, texte.trim());
+      await envoyerSms(reparation.id, texte.trim());
       toast.success("SMS envoyé");
       onSuccess();
       onClose();

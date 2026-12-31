@@ -14,8 +14,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { getClient, getClientReparations, getClientCommandes } from "../lib/api";
+import { getClient, getClientReparations, getClientCommandes, sendClientSmsPerso } from "../lib/api";
 import { formatDateFR } from "../lib/date";
+import SmsPersoDialog from "../components/SmsPersoDialog";
 import { toast } from "sonner";
 
 export default function ClientDetailPage() {
@@ -25,6 +26,7 @@ export default function ClientDetailPage() {
   const [reparations, setReparations] = useState([]);
   const [commandes, setCommandes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [sms, setSms] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -112,6 +114,10 @@ export default function ClientDetailPage() {
               </div>
             </div>
             <div className="flex gap-2">
+              <Button variant="outline" className="gap-2 text-green-600" disabled={!client.telephone} onClick={() => setSms(true)}>
+                <Phone className="w-4 h-4" />
+                SMS perso
+              </Button>
               <Link to={`/reparations?newFor=${id}`}>
                 <Button className="bg-[#84CC16] hover:bg-[#65A30D] text-white gap-2">
                   <Wrench className="w-4 h-4" />
@@ -128,6 +134,17 @@ export default function ClientDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      {client.sms_log?.length > 0 && (
+        <div className="text-sm text-slate-500 space-y-1">
+          {client.sms_log.slice(-3).reverse().map((e, i) => (
+            <p key={i}>✓ SMS du {e.date} à {e.heure} : {e.message}</p>
+          ))}
+        </div>
+      )}
+
+      <SmsPersoDialog reparation={sms ? { id, client_telephone: client.telephone } : null}
+        envoyerSms={sendClientSmsPerso} onClose={() => setSms(false)} onSuccess={loadData} />
 
       {/* Tabs */}
       <Tabs defaultValue="reparations">
